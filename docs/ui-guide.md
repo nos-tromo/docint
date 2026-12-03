@@ -108,6 +108,15 @@ chevron beside it. The composer
 is one pill under the transcript (`ChatComposer`) with the reasoning switch and
 Send at its end.
 
+Once a chat has a turn, the header row gains two actions, innermost so their
+arrival moves nothing: **Download** (the transcript as text) and **Add the
+whole chat to report** (`AddAllToReportButton` with chat copy). The latter
+posts every answer and its analyses in one batch, built by `chatReportItems`
+in `src/lib/reportSnapshots.ts` — the builder each answer's **+ Report** uses
+too, so both always produce the same item for the same answer. It is held off
+while an answer streams, and its outcome line sits above the transcript rather
+than widening the header.
+
 The answer is Markdown: `grounded_qa.txt` on a plain turn, and
 `agent_system.txt` on an agent turn, ask the model for lists, bold, tables and
 topic headings where structure helps, and for plain paragraphs otherwise.
