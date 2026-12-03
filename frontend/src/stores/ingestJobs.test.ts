@@ -411,3 +411,30 @@ describe('terminal job tracking', () => {
     expect(useIngestJobsStore.getState().terminal['job-1']).toBeUndefined()
   })
 })
+
+describe('question-list runs share the store', () => {
+  beforeEach(() => useIngestJobsStore.getState().clear())
+
+  it('treats questions_started as the start of a fresh fold', () => {
+    const store = useIngestJobsStore.getState()
+    store.appendEvent('j1', { event: 'questions_started', data: { target: 's1' } } as IngestEvent)
+    store.appendEvent('j1', { event: 'warning', data: { code: 'questions_aborted' } } as IngestEvent)
+    // A reconnect replays the job's history from its started frame.
+    store.appendEvent('j1', { event: 'questions_started', data: { target: 's1' } } as IngestEvent)
+    expect(useIngestJobsStore.getState().events.j1).toHaveLength(1)
+  })
+
+  it.each(['questions_completed', 'questions_cancelled'] as const)('marks the job terminal on %s', (terminal) => {
+    const store = useIngestJobsStore.getState()
+    store.appendEvent('j1', { event: 'questions_started', data: {} } as IngestEvent)
+    store.appendEvent('j1', { event: terminal, data: {} } as IngestEvent)
+    expect(useIngestJobsStore.getState().terminal.j1).toBe(true)
+  })
+
+  it('never lights the ingest badge: a question list ingests nothing', () => {
+    const store = useIngestJobsStore.getState()
+    store.appendEvent('j1', { event: 'questions_started', data: {} } as IngestEvent)
+    store.appendEvent('j1', { event: 'questions_progress', data: { done: 1, total: 3 } } as IngestEvent)
+    expect(selectHasRunningJob(useIngestJobsStore.getState())).toBe(false)
+  })
+})

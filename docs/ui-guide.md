@@ -117,6 +117,26 @@ too, so both always produce the same item for the same answer. It is held off
 while an answer streams, and its outcome line sits above the transcript rather
 than widening the header.
 
+The composer's paperclip (`AttachButton`) runs a **question list**: a UTF-8
+text file, one question per line, as the `query` CLI reads it. The file is read
+in the browser (`src/lib/questionList.ts`, mirroring the server's rule) and
+shown above the composer as a card (`QuestionListCard`): how many questions,
+the first three, and the settings every question will be asked under — the
+collection, **Answer from**, the metadata filters and the reasoning switch,
+frozen when it starts. A pinned scope and a topic chip belong to a typed chat
+and are not carried. A file over `GET /config`'s limits, empty, or not UTF-8
+gets the reason on the card and no start button. Starting posts
+`POST /sessions/question-runs` and opens the new chat at once; the answers
+arrive in it one after another as the server stores them, each as an ordinary
+turn with its own **+ Report**. The tab may be closed meanwhile. While the list
+runs, a status line above the composer (`QuestionRunStatus`, fed by the job
+stream through `useQuestionRun`) says which question it is on and how many could
+not be answered, with **Stop**, which lands after the question in flight; the
+composer of that chat is locked, as the server refuses a typed turn into it.
+When the run ends the line names the questions that went unanswered — a failed
+question leaves no turn — until dismissed. Question lists never light the
+sidebar's ingest badge.
+
 The answer is Markdown: `grounded_qa.txt` on a plain turn, and
 `agent_system.txt` on an agent turn, ask the model for lists, bold, tables and
 topic headings where structure helps, and for plain paragraphs otherwise.

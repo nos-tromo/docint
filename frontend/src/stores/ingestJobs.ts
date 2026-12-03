@@ -46,7 +46,8 @@ export interface IngestJobsState {
  * SSE event names that open a run, across every job kind this store can hold:
  * an ingest job starts with `ingestion_started`, a summary job with
  * `summary_started`, an extract job with `extract_started`, a report-PDF job
- * with `report_pdf_started`, a topics job with `topics_started`. The backend
+ * with `report_pdf_started`, a topics job with `topics_started`, a question-list
+ * run with `questions_started`. The backend
  * replays a job's collapsed history from its started frame on every
  * reconnect, so all of them must reset the local log.
  */
@@ -55,7 +56,8 @@ const STARTED_EVENTS: ReadonlySet<IngestEvent['event']> = new Set([
   'summary_started',
   'extract_started',
   'report_pdf_started',
-  'topics_started'
+  'topics_started',
+  'questions_started'
 ])
 
 /**
@@ -158,8 +160,8 @@ export const useIngestJobsStore = create<IngestJobsState>((set) => ({
  * run. Mirrors the backend's `jobs.py::TERMINAL_EVENTS` — an ingest job
  * terminates on `ingestion_complete`, a summary job on `summary_completed`,
  * an extract job on `extract_completed`, a report-PDF job on
- * `report_pdf_completed`, a topics job on `topics_completed`, any kind on
- * `error`. The stream is multiplexed across kinds with no kind filter
+ * `report_pdf_completed`, a topics job on `topics_completed`, a question-list
+ * run on `questions_completed`, any kind on `error`. The stream is multiplexed across kinds with no kind filter
  * (`useIngestJobStream.ts`), so every kind must be recognized here or its
  * finished jobs would look permanently "running" to the selector below and
  * leave the sidebar badge stuck on.
@@ -170,11 +172,13 @@ const TERMINAL_EVENTS: ReadonlySet<IngestEvent['event']> = new Set([
   'extract_completed',
   'report_pdf_completed',
   'topics_completed',
+  'questions_completed',
   'ingestion_cancelled',
   'summary_cancelled',
   'extract_cancelled',
   'report_pdf_cancelled',
   'topics_cancelled',
+  'questions_cancelled',
   'error'
 ])
 
@@ -186,20 +190,29 @@ const REPORT_PDF_EVENTS: ReadonlySet<IngestEvent['event']> = new Set([
   'report_pdf_cancelled'
 ])
 
+/** Frames only a question-list run emits; any one of them identifies the job's kind. */
+const QUESTIONS_EVENTS: ReadonlySet<IngestEvent['event']> = new Set([
+  'questions_started',
+  'questions_progress',
+  'questions_completed',
+  'questions_cancelled'
+])
+
 /**
  * Whether any tracked job is still running — i.e. it has started and has not
  * yet produced a terminal frame. Drives the sidebar badge on the Ingest item.
  *
- * Report-PDF jobs are left out: rendering a report touches no collection, and
- * the Report tab shows its own progress, so counting one would light up
- * "Ingestion running" while nothing is being ingested.
+ * Report-PDF jobs and question-list runs are left out: neither ingests
+ * anything, and each shows its own progress where it was started (the Report
+ * tab, the chat being filled), so counting one would light up "Ingestion
+ * running" while nothing is being ingested.
  */
 export const selectHasRunningJob = (s: IngestJobsState): boolean =>
   Object.values(s.events).some(
     (events) =>
       events.length > 0 &&
       !events.some((e) => TERMINAL_EVENTS.has(e.event)) &&
-      !events.some((e) => REPORT_PDF_EVENTS.has(e.event))
+      !events.some((e) => REPORT_PDF_EVENTS.has(e.event) || QUESTIONS_EVENTS.has(e.event))
   )
 
 /** Stable selector for one job's log; returns a frozen empty array when absent. */

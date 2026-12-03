@@ -1,15 +1,18 @@
 import { useEffect, useReducer, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { ChatComposer, DownloadButton, NewButton, PageHeader, SendButton } from '@infra/ui'
+import { AttachButton, ChatComposer, DownloadButton, NewButton, PageHeader, SendButton } from '@infra/ui'
 import { streamQuery } from '@/api/chat'
 import { ApiError } from '@/api/client'
 import { describeError, streamErrorText } from '@/api/errorMessage'
 import { clearScope, setScope } from '@/api/scope'
+import { startQuestionRun } from '@/api/questionRuns'
 import { clearSessionTopic } from '@/api/sessions'
 import type { AgentStep, ChatFinalEvent, ReportItemInput } from '@/api/types'
 import { useChatFiltersStore } from '@/stores/chatFilters'
 import { useSessionHistory } from '@/hooks/useSessions'
 import { useStickToBottom } from '@/hooks/useStickToBottom'
+import { useConfig } from '@/hooks/useConfig'
+import { useQuestionRun } from '@/hooks/useQuestionRun'
 import { useReportDedupeKeys } from '@/hooks/useReports'
 import { sessionTopicKey, useChatTopicFocus, useTopicFocusRule } from '@/hooks/useTopics'
 import { useActiveCollection } from '@/hooks/useActiveCollection'
@@ -22,6 +25,12 @@ import { useQueryClient } from '@tanstack/react-query'
 import { sessionsKey } from '@/hooks/useSessions'
 import { ChatControls, ReasoningToggle } from '@/components/chat/ChatControls'
 import { ChatTurn, type ChatTurnData } from '@/components/chat/ChatTurn'
+import {
+  QuestionListCard,
+  isQuestionListRefusal,
+  questionListRefusalText
+} from '@/components/chat/QuestionListCard'
+import { QuestionRunStatus } from '@/components/chat/QuestionRunStatus'
 import { ScopeBanner } from '@/components/chat/ScopeBanner'
 import { SearchPanel } from '@/components/chat/SearchPanel'
 import { TopicFocusChip } from '@/components/chat/TopicFocusChip'
@@ -30,6 +39,7 @@ import { cn } from '@/lib/cn'
 import { downloadText } from '@/lib/csv'
 import { chatTranscriptToText } from '@/lib/exports'
 import { chatReportItems } from '@/lib/reportSnapshots'
+import { QUESTION_LIST_LIMITS_FALLBACK, readQuestionFile, type ReadQuestionFile } from '@/lib/questionList'
 import { useT } from '@/i18n/LanguageContext'
 
 const CHAT_REPORT_LABELS: AddAllLabels = {
@@ -190,6 +200,19 @@ export function Chat() {
   const setScopeMeta = useSearchUiStore((s) => s.setScopeMeta)
   const scopedChunkIds = scopeChunkIds(scope)
   const [scopeError, setScopeError] = useState<string | null>(null)
+  // A question list: the file picked and not yet started, then the run filling this chat.
+  const listInputRef = useRef<HTMLInputElement>(null)
+  const [pendingList, setPendingList] = useState<ReadQuestionFile | null>(null)
+  const [listError, setListError] = useState<string | null>(null)
+  const [listBusy, setListBusy] = useState(false)
+  const { data: config } = useConfig()
+  const listLimits = {
+    maxQuestions: config?.question_list_max_questions ?? QUESTION_LIST_LIMITS_FALLBACK.maxQuestions,
+    maxChars: config?.question_list_max_chars ?? QUESTION_LIST_LIMITS_FALLBACK.maxChars
+  }
+  const questionRun = useQuestionRun(currentSessionId)
+  // While a list fills this chat nothing else may write to it; the server refuses a typed turn too.
+  const runActive = questionRun.run?.phase === 'queued' || questionRun.run?.phase === 'running'
 
   const describeScopeFailure = (err: unknown): string => {
     if (err instanceof ApiError && err.status === 422) return t('search.budget_exceeded')
@@ -320,7 +343,7 @@ export function Chat() {
     const message = draft.trim()
     // Until the chat's topic and its run are read, whether the turn carries the topic's rule is not
     // known; sent now, it would answer from the whole collection.
-    if (!message || state.inflight || topicPending) return
+    if (!message || state.inflight || topicPending || runActive) return
     // Read once: the same list is sent with the question and recorded on the
     // turn, so the guardrail below compares what was asked for against what
     // the server says it did.
@@ -488,7 +511,9 @@ export function Chat() {
       // describeError), so just report the stream ended.
       let error: string
       if (e instanceof ApiError && e.status === 409) {
-        error = t('chat.error_wrong_collection')
+        // A tab opened before a question list started here still offers to send.
+        const code = (e.detail as { detail?: { code?: unknown } } | null)?.detail?.code
+        error = code === 'question_run_active' ? t('chat.error_question_run_active') : t('chat.error_wrong_collection')
       } else if (e instanceof ApiError && e.status === 400) {
         error = t('chat.error_no_collection')
       } else if (e instanceof ApiError && e.status === 422 && pinned.length > 0) {
@@ -507,6 +532,43 @@ export function Chat() {
       dispatch({ type: 'fail', error, note, agentNote })
     } finally {
       abortRef.current = null
+    }
+  }
+
+  const pickList = async (file: File | undefined) => {
+    if (!file) return
+    setListError(null)
+    setPendingList(await readQuestionFile(file, listLimits))
+  }
+
+  const startList = async () => {
+    if (!pendingList?.ok || !selectedCollection) return
+    setListBusy(true)
+    setListError(null)
+    try {
+      // The run asks every question under the settings in force now; the topic chip and a pinned scope
+      // belong to a typed chat and are not carried.
+      const started = await startQuestionRun({
+        collection: selectedCollection,
+        text: pendingList.text,
+        metadata_filters: filters.buildPayload(),
+        retrieval_target: filters.retrievalTarget,
+        reasoning: filters.reasoning
+      })
+      setPendingList(null)
+      void qc.invalidateQueries({ queryKey: sessionsKey })
+      void qc.invalidateQueries({ queryKey: ['question-runs'] })
+      setCurrentSessionId(started.session_id)
+      navigate(`/chat/${started.session_id}`)
+    } catch (e) {
+      const detail = e instanceof ApiError ? (e.detail as { detail?: unknown } | null)?.detail : undefined
+      if (e instanceof ApiError && e.status === 422 && isQuestionListRefusal(detail)) {
+        setListError(questionListRefusalText(t, detail))
+      } else {
+        setListError(t('questions.start_failed'))
+      }
+    } finally {
+      setListBusy(false)
     }
   }
 
@@ -655,6 +717,34 @@ export function Chat() {
               ))}
             </div>
           </div>
+          {(pendingList || questionRun.run) && (
+            <div className="mx-auto mt-3 w-full max-w-3xl px-4">
+              {questionRun.run && (
+                <QuestionRunStatus
+                  run={questionRun.run}
+                  onStop={questionRun.stop}
+                  onDismiss={() => void questionRun.dismiss()}
+                />
+              )}
+              {pendingList && (
+                <QuestionListCard
+                  name={pendingList.name}
+                  questions={pendingList.ok ? pendingList.questions : null}
+                  collection={selectedCollection}
+                  target={filters.retrievalTarget}
+                  filterCount={filters.buildPayload().length}
+                  reasoning={filters.reasoning}
+                  error={pendingList.ok ? listError : questionListRefusalText(t, pendingList.refusal)}
+                  busy={listBusy}
+                  onStart={() => void startList()}
+                  onDiscard={() => {
+                    setPendingList(null)
+                    setListError(null)
+                  }}
+                />
+              )}
+            </div>
+          )}
           <form
             onSubmit={(e) => {
               e.preventDefault()
@@ -662,6 +752,20 @@ export function Chat() {
             }}
             className="mx-auto mt-4 w-full max-w-3xl px-4"
           >
+            {/* Outside the pill: the attach button opens it, and a file input has no place among the actions. */}
+            <input
+              ref={listInputRef}
+              type="file"
+              accept=".txt,text/plain"
+              hidden
+              data-testid="question-list-input"
+              onChange={(e) => {
+                const file = e.target.files?.[0]
+                // Cleared, so picking the same file again after a discard is a change.
+                e.target.value = ''
+                void pickList(file)
+              }}
+            />
             <ChatComposer
               value={draft}
               onChange={(e) => setDraft(key, e.target.value)}
@@ -675,7 +779,15 @@ export function Chat() {
                 }
               }}
               aria-label={t('chat.ask_placeholder')}
-              placeholder={t('chat.ask_placeholder')}
+              placeholder={runActive ? t('questions.composer_locked') : t('chat.ask_placeholder')}
+              disabled={runActive}
+              start={
+                <AttachButton
+                  label={t('questions.attach')}
+                  onClick={() => listInputRef.current?.click()}
+                  disabled={runActive || state.inflight || listBusy}
+                />
+              }
               // `busy` shows a spinner, and IconButton folds busy into
               // disabled, so the in-flight guard is unchanged.
               end={
@@ -686,7 +798,7 @@ export function Chat() {
                     type="submit"
                     variant="primary"
                     busy={state.inflight}
-                    disabled={!draft.trim() || topicPending}
+                    disabled={!draft.trim() || topicPending || runActive}
                   />
                 </>
               }

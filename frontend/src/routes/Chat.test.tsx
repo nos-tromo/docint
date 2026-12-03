@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -8,6 +8,7 @@ import type { ChatFinalEvent, SessionTopicFocus } from '@/api/types'
 import { chatTranscriptToText } from '@/lib/exports'
 import { useChatFiltersStore } from '@/stores/chatFilters'
 import { useReportStore } from '@/stores/report'
+import { useIngestJobsStore } from '@/stores/ingestJobs'
 import { useUiStore } from '@/stores/ui'
 import { useChatUiStore } from '@/stores/chatUi'
 import { useSearchUiStore } from '@/stores/searchUi'
@@ -2162,5 +2163,121 @@ describe('Chat transcript layout', () => {
       path.push(scroller as Element)
       expect(path.some((el) => el.matches('.relative, .absolute, .fixed, .sticky'))).toBe(true)
     }
+  })
+})
+
+describe('Chat — question lists', () => {
+  const json = (body: unknown, status = 200) =>
+    Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }))
+
+  function renderChatRoutes(path = '/chat') {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    return render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={[path]}>
+          <Routes>
+            <Route path="/chat" element={<Chat />} />
+            <Route path="/chat/:sessionId" element={<Chat />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+  }
+
+  function pick(text: string, name = 'weekly.txt') {
+    const input = screen.getByTestId('question-list-input')
+    fireEvent.change(input, { target: { files: [new File([text], name, { type: 'text/plain' })] } })
+  }
+
+  beforeEach(() => {
+    useUiStore.setState({ selectedCollection: 'docs' })
+    useIngestJobsStore.getState().clear()
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    useIngestJobsStore.getState().clear()
+  })
+
+  it('previews a picked list, starts it with the chat settings, and opens the chat it fills', async () => {
+    const posts: Array<{ url: string; body: unknown }> = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((req: RequestInfo | URL, init?: RequestInit) => {
+        const u = typeof req === 'string' ? req : req.toString()
+        if (u.includes('/sessions/question-runs')) {
+          posts.push({ url: u, body: JSON.parse(String(init?.body)) })
+          return json({ job_id: 'job-1', session_id: 'sess-run', questions: 2 }, 202)
+        }
+        if (u.includes('/ingest/jobs')) return json({ jobs: [] })
+        if (u.includes('/history')) return json({ messages: [] })
+        return Promise.resolve(new Response('null', { status: 200 }))
+      })
+    )
+    renderChatRoutes()
+
+    await screen.findByPlaceholderText(/ask something/i)
+    // After mounting: a new chat starts "Answer from" at everything.
+    act(() => useChatFiltersStore.getState().setRetrievalTarget('documents'))
+    pick('Who signed?\n\nWhen?\n')
+    const card = await screen.findByTestId('question-list-card')
+    expect(card).toHaveTextContent('2 questions')
+    await userEvent.click(within(card).getByRole('button', { name: 'Run questions' }))
+
+    await waitFor(() => expect(posts).toHaveLength(1))
+    expect(posts[0].body).toEqual({
+      collection: 'docs',
+      text: 'Who signed?\n\nWhen?\n',
+      metadata_filters: [],
+      retrieval_target: 'documents',
+      reasoning: false
+    })
+    await waitFor(() => expect(useUiStore.getState().currentSessionId).toBe('sess-run'))
+    expect(screen.queryByTestId('question-list-card')).not.toBeInTheDocument()
+  })
+
+  it('shows the server’s refusal on the card', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((req: RequestInfo | URL) => {
+        const u = typeof req === 'string' ? req : req.toString()
+        if (u.includes('/sessions/question-runs')) {
+          return json({ detail: { code: 'too_long', limit: 50, index: 2 } }, 422)
+        }
+        return Promise.resolve(new Response('null', { status: 200 }))
+      })
+    )
+    renderChatRoutes()
+
+    await screen.findByPlaceholderText(/ask something/i)
+    pick('Who signed?\nWhen?')
+    await userEvent.click(await screen.findByRole('button', { name: 'Run questions' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Question 2 is longer than 50 characters.')
+  })
+
+  it('locks the composer of a chat a list is filling, and says how far it is', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((req: RequestInfo | URL) => {
+        const u = typeof req === 'string' ? req : req.toString()
+        if (u.includes('/history')) return json({ messages: [] })
+        if (u.includes('/ingest/jobs')) return json({ jobs: [] })
+        return Promise.resolve(new Response('null', { status: 200 }))
+      })
+    )
+    const store = useIngestJobsStore.getState()
+    store.appendEvent('job-1', { event: 'questions_started', data: { target: 'sess-run' } })
+    store.appendEvent('job-1', { event: 'questions_progress', data: { done: 1, total: 4, answered: 1, failed: [] } })
+    renderChatRoutes('/chat/sess-run')
+
+    const composer = await screen.findByRole('textbox', { name: /ask something/i })
+    expect(composer).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Run a question list (.txt, one question per line)' })).toBeDisabled()
+    expect(screen.getByTestId('question-run-status')).toHaveTextContent('Question 2 of 4')
+
+    act(() => store.appendEvent('job-1', { event: 'questions_completed', data: {} }))
+    await waitFor(() => expect(screen.getByRole('textbox', { name: /ask something/i })).toBeEnabled())
+    expect(screen.getByTestId('question-run-status')).toHaveTextContent('1 of 4 questions answered.')
   })
 })
