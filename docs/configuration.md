@@ -718,10 +718,23 @@ Loaded by `load_frontend_env()` (`env_cfg.py:352`).
 | `REPORT_BATCH_MAX_ITEMS` | `2000` | Most artifacts one `POST /reports/{id}/items/batch` may carry (clamped to ≥ 1). Read **once at import**: it becomes the request model's `max_length`, so a change needs a backend restart, and `GET /config` always advertises the value actually enforced. The Analysis screens' "Add all" refuses a larger section against this number rather than adding part of it. Raising it far past the default also means checking `DOCINT_API_MAX_BODY_SIZE` (see [deployment.md](deployment.md)) — the count is what the SPA refuses against, the bytes are what nginx stops. |
 
 All five values above are served to the SPA by `GET /config`, alongside
-`RESPONSE_LANGUAGE`, `DOCUMENT_RETENTION_DAYS`, `RETENTION_NOTICE_DAYS`,
-`TOPICS_ENABLED` and the actions `AUDIT_REQUIRE_PURPOSE` requires
-(`require_purpose`, as the running audit chain enforces them) — ten fields in
-all (`FrontendConfigOut`).
+the two question-list limits below, `RESPONSE_LANGUAGE`,
+`DOCUMENT_RETENTION_DAYS`, `RETENTION_NOTICE_DAYS`, `TOPICS_ENABLED` and the
+actions `AUDIT_REQUIRE_PURPOSE` requires (`require_purpose`, as the running
+audit chain enforces them) — twelve fields in all (`FrontendConfigOut`).
+
+## Question lists — `QuestionListConfig`
+
+Loaded by `load_question_list_env()` and `load_questions_concurrency()`
+(`env_cfg.py`). A question list (`POST /sessions/question-runs`, see
+[api-reference.md](api-reference.md#post-sessionsquestion-runs)) answers every
+line of a text file as a turn of one new chat.
+
+| Variable | Default | Description |
+|---|---|---|
+| `QUESTION_LIST_MAX_QUESTIONS` | `100` | Most questions one run may hold. A longer list is refused whole (`422`, `too_many`), never cut. Read **once at import** and advertised via `GET /config`, so the SPA refuses a file against the number the API enforces; a change needs a backend restart. |
+| `QUESTION_LIST_MAX_CHARS` | `2000` | Most characters one question may hold (`422`, `too_long`, naming the first). Read once at import and advertised like the count. |
+| `DOCINT_QUESTIONS_CONCURRENCY` | `2` | Question-list runs answered at once, across all users, bounded apart from the other job kinds. A run asks its questions one after another, so this is also how many model slots batch questions can take from typed chat at a time; a longer queue waits. One run per collection and user. Unparseable values fall back to `2`; values below `1` clamp to `1`. |
 
 ## Logging — `LoggingConfig`
 

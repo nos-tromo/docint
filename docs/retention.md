@@ -122,12 +122,15 @@ The backend sweeps once a day, starting five minutes after startup. Each sweep:
    next sweep;
 2. stamps a date on chats and reports from before this release;
 3. for each collection with documents due, **skips it if any job is still
-   working on it** — an ingest, a summary, an extract, a topics job, or
-   upload-time preprocessing — and otherwise deletes those documents (below).
+   working on it** — an ingest, a summary, an extract, a topics job, a
+   question list, or upload-time preprocessing — and otherwise deletes those
+   documents (below).
    A collection left without documents is deleted with the collection cascade
    ([api-reference.md](api-reference.md#delete-collectionsname));
 4. deletes due chat sessions, reports (with their stored PDFs), extracts and
-   topic runs, and rendered PDFs whose report is gone.
+   topic runs, and rendered PDFs whose report is gone. A question list filling
+   a session deleted here stops at its next question and never writes the
+   session back.
 
 Every deletion is recorded in the audit trail first, as `delete` by the system,
 with references and never content ([audit.md](audit.md#retention-sweep)). A

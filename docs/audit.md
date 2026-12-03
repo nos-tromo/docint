@@ -309,6 +309,7 @@ one is stated, and it is recorded, but they are not refused without one.
 | Route | Records | Required | Sent by |
 |---|---|---|---|
 | `POST /stream_query`, `POST /agent/chat/stream` | `query` + `ai_call` | yes | `streamSse` |
+| `POST /sessions/question-runs` | `query` + `ai_call` (the job, per question) | yes | `apiPost` |
 | `POST /search`, `GET /search/chunk` | `query` | yes | `apiPost`, `apiGet` |
 | `GET` / `POST /summarize` | `query` (+ `modify`, `ai_call`) | yes | `apiGetOrNull`, `apiPost` |
 | `GET /collections/ner/stats`, `/ner/sources`, `/ner/graph`, `GET /collections/hate-speech`, `GET /collections/documents` | `query` | yes | `apiGet` |
@@ -423,6 +424,7 @@ ends ([Background jobs](#background-jobs)).
 | `DELETE /sessions/{session_id}/scope` | `modify` `session.scope.clear` | `session` [id]. |
 | `GET /sessions/{session_id}/topic` | — | The session's own setting (run, topic id, label). |
 | `DELETE /sessions/{session_id}/topic` | `modify` `session.topic.clear` | `session` [id]. |
+| `POST /sessions/question-runs` | queues a question list | The run records each question as it is answered, and itself when it ends ([Background jobs](#background-jobs)). The gate checks `query` and what a chat turn may record besides; a list refused for its size (`422`) or as a second run (`409`) records `error`. |
 
 **Reports**
 
@@ -496,6 +498,7 @@ system.
 | Topics run (`POST /collections/{name}/topics`) | `modify` `topics.<action>` — `topic`, count = the run's topics before any reduction; criteria `run_id`, `added`, `assigned`, `deferred`, and the job's settings (`min_topic_size`, `threshold`, and a reduce's `groups` as their count); transfers `topics.<action>.fit` / `.labels` (a `reduce` labels its new groups, a `relax` calls no model). A refusal is `error` with `refused: <code>`. |
 | Extract (`POST /collections/{name}/extracts`) | `disclose` `extract.build`, `file:extract` — the units rendered; criteria `target`, `reference_number`, `operator`, the stored extract's id, `counts`. An empty collection stores nothing and records nothing. |
 | Report PDF (`POST /reports/{report_id}/pdf`) | `disclose` `report.pdf_render`, `file:report_pdf` — `report_item`: the items rendered; criteria `report_id`, `pages`. |
+| Question list (`POST /sessions/question-runs`) | Per question, recorded as a typed turn is (`POST /query`): `query` `chat.query` — `chunk`: the sources; criteria as a chat turn's, the question by `question_sha256`, plus `question_index` (its 1-based number) and `independent: true` — with its `ai_call` `chat.answer` and any `disclose` `chat.workbench` beneath it. A question that failed is `error`, with `session_gone: true` when its chat was deleted meanwhile. When the run ends, `query` `chat.questions` — `session`: the chat it filled; criteria `session_id`, `questions`, `retrieval_target`, `metadata_filters`, `reasoning`, `answered`, `failed` (a count). A run stopped after too many failed questions in a row adds `aborted: true`, one whose chat was deleted `session_gone: true`. No question text is recorded. |
 
 A run that fails records `error` with what it had sent so far; a cancelled
 run adds `cancelled: true`.

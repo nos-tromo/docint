@@ -454,6 +454,7 @@ class DummyRAG:
         # assert what the second pass was asked for.
         self.stream_calls: list[dict[str, Any]] = []
         self.chat_agents: list[bool] = []
+        self.chat_modes: list[tuple[bool, bool]] = []
         self.created_index = 0  # Tracks the number of times an index is created
         self.created_query_engine = 0
         self.ner_sources: list[dict[str, Any]] = []
@@ -588,6 +589,8 @@ class DummyRAG:
         prior_turn: Any = None,
         skip_query_rewrite: Any = None,
         agent: bool = False,
+        independent: bool = False,
+        require_session: bool = False,
     ) -> dict[str, Any]:
         """Chat with the RAG system.
 
@@ -604,11 +607,14 @@ class DummyRAG:
             prior_turn (Any): The prior exchange (ignored by the stub).
             skip_query_rewrite (Any): Accepted for parity with RAG.chat; ignored by the stub.
             agent (bool): Whether the turn is answered as an agent turn; recorded by the stub.
+            independent (bool): Whether the turn reads no history; recorded by the stub.
+            require_session (bool): Whether the session must exist; recorded by the stub.
 
         Returns:
             dict[str, Any]: The response from the RAG system.
         """
         _ = session_id, owner, prior_turn, skip_query_rewrite
+        self.chat_modes.append((independent, require_session))
         self.chat_agents.append(agent)
         self.seen_collections.append(self.qdrant_collection)
         self.scoped_ids.append([str(entry) for entry in scoped_node_ids] if scoped_node_ids else None)
