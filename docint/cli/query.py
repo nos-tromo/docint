@@ -36,6 +36,7 @@ from docint.utils.env_cfg import (
     set_offline_env,
 )
 from docint.utils.logger_cfg import init_logger
+from docint.utils.question_list import parse_question_lines
 from docint.utils.reference_metadata import format_reference_metadata_block
 
 DEFAULT_CHAT_SENTINEL = "__default_chat_queries__"
@@ -139,7 +140,10 @@ def load_queries(
     queries_path: Path,
     prompts_path: Path | None = None,
 ) -> list[str]:
-    """Load query strings from a text file.
+    """Load query strings from a text file, one per line.
+
+    Split by :func:`~docint.utils.question_list.parse_question_lines`, the rule
+    the SPA's question-list runs use too.
 
     Args:
         queries_path (Path): Path to the query text file.
@@ -158,8 +162,7 @@ def load_queries(
         return []
 
     logger.info("Loading queries from {}", queries_path)
-    with open(queries_path, encoding="utf-8") as handle:
-        return [line.strip() for line in handle if line.strip()]
+    return parse_question_lines(queries_path.read_text(encoding="utf-8"))
 
 
 def _ensure_output_path(output_path: str | Path) -> Path:

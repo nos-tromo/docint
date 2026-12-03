@@ -191,6 +191,18 @@ def test_load_queries_existing_file(tmp_path: Path) -> None:
     assert result == ["one", "two"]
 
 
+def test_load_queries_reads_a_file_as_the_spas_question_lists_do(tmp_path: Path) -> None:
+    """A BOM, Windows line breaks and padded lines split as a question-list run splits them.
+
+    Args:
+        tmp_path (Path): The temporary path fixture.
+    """
+    file = tmp_path / "queries.txt"
+    file.write_bytes("\ufeffWho signed?\r\n\r\n  #harbour When?  \r\n".encode())
+
+    assert query_cli.load_queries(file) == ["Who signed?", "#harbour When?"]
+
+
 def test_load_queries_returns_empty_when_file_is_missing(tmp_path: Path) -> None:
     """Missing query files should no longer trigger the summarize prompt fallback."""
     target = tmp_path / "missing.txt"
