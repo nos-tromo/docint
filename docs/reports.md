@@ -55,6 +55,18 @@ duplicate chunks a single entity drags in collapsed. The **Report Builder**
     below) — and if you added findings before translating them, run it and then
     press "Add all" again: the second pass backfills the translations into the
     snapshots already in the report.
+- **A whole chat goes in at once, too.** Once a chat has an answer, the Chat
+  header carries the same control beside the transcript download. It adds every
+  answer of the open chat to the active report, each followed by the analyses
+  it kept, in the order the questions were asked. Each item is exactly what the
+  answer's own **+ Report** adds (the same snapshot under the same key), so
+  answers added by hand are skipped rather than duplicated, and the control is
+  safe to press again as the chat grows. Unfinished and failed answers are left
+  out, a stateless answer goes in under its own key, and the control is held
+  off while an answer is still streaming. In the report the answers land as
+  separate items in the Chat section (analyses in their own), in the order
+  added, with no heading per chat. The same limits apply: it asks above 100
+  items and refuses more than `REPORT_BATCH_MAX_ITEMS`.
 - **Translate all** sits beside it in the same header and translates every
   finding the section's filter matches — again the whole set, not the rows
   paged in. It is a foreground run of one call per distinct chunk text: the

@@ -6,7 +6,7 @@ import { ApiError } from '@/api/client'
 import { describeError, streamErrorText } from '@/api/errorMessage'
 import { clearScope, setScope } from '@/api/scope'
 import { clearSessionTopic } from '@/api/sessions'
-import type { AgentStep, ChatFinalEvent } from '@/api/types'
+import type { AgentStep, ChatFinalEvent, ReportItemInput } from '@/api/types'
 import { useChatFiltersStore } from '@/stores/chatFilters'
 import { useSessionHistory } from '@/hooks/useSessions'
 import { useStickToBottom } from '@/hooks/useStickToBottom'
@@ -25,10 +25,22 @@ import { ChatTurn, type ChatTurnData } from '@/components/chat/ChatTurn'
 import { ScopeBanner } from '@/components/chat/ScopeBanner'
 import { SearchPanel } from '@/components/chat/SearchPanel'
 import { TopicFocusChip } from '@/components/chat/TopicFocusChip'
+import { AddAllToReportButton, type AddAllLabels } from '@/components/report/AddAllToReportButton'
 import { cn } from '@/lib/cn'
 import { downloadText } from '@/lib/csv'
 import { chatTranscriptToText } from '@/lib/exports'
+import { chatReportItems } from '@/lib/reportSnapshots'
 import { useT } from '@/i18n/LanguageContext'
+
+const CHAT_REPORT_LABELS: AddAllLabels = {
+  action: 'report.add_chat',
+  busy: 'report.add_chat_busy',
+  confirm: 'report.add_chat_confirm',
+  none: 'report.add_chat_none',
+  failed: 'report.add_chat_failed',
+  tooMany: 'report.add_chat_too_many',
+  tooLarge: 'report.add_chat_too_large'
+}
 
 interface State {
   turns: ChatTurnData[]
@@ -155,6 +167,10 @@ export function Chat() {
   const qc = useQueryClient()
   const history = useSessionHistory(sessionIdParam)
   const [state, dispatch] = useReducer(reducer, { turns: [], inflight: false })
+  // One rule for the session a turn's report key names, shared by each answer's toggle and the whole-chat button.
+  const reportSessionIdOf = (turn: ChatTurnData): string | undefined =>
+    turn.meta?.session_id ?? currentSessionId ?? undefined
+  const [reportStatus, setReportStatus] = useState<HTMLDivElement | null>(null)
   // `state.turns` is a fresh array on every streamed token, so the transcript
   // follows the growing answer — but only while the user sits at the bottom.
   const transcript = useStickToBottom<HTMLDivElement>(state.turns)
@@ -513,20 +529,33 @@ export function Chat() {
               panel they read as controls over the keyword index, which they
               are not.
 
-              Order within the group is stable-first: Download appears only once
-              a transcript exists, so it sits innermost, where its arrival pushes
-              nothing sideways. */}
+              Order within the group is stable-first: Download and the whole-chat
+              report action appear only once a transcript exists, so they sit
+              innermost, where their arrival pushes nothing sideways. */}
           <div className="flex items-center gap-3">
             {state.turns.length > 0 && (
-              <DownloadButton
-                label={t('chat.download')}
-                onClick={() =>
-                  downloadText(
-                    `chat_${currentSessionId ?? 'session'}.txt`,
-                    chatTranscriptToText(state.turns, t)
-                  )
-                }
-              />
+              <>
+                <DownloadButton
+                  label={t('chat.download')}
+                  onClick={() =>
+                    downloadText(
+                      `chat_${currentSessionId ?? 'session'}.txt`,
+                      chatTranscriptToText(state.turns, t)
+                    )
+                  }
+                />
+                {/* Held off while an answer streams: the transcript it would add is still changing. */}
+                <AddAllToReportButton<ReportItemInput>
+                  // Keyed by session, so one chat's outcome line never stands under another.
+                  key={currentSessionId ?? 'unsaved'}
+                  fetchAll={async () => chatReportItems(state.turns, reportSessionIdOf)}
+                  toItem={(item) => item}
+                  hasRows={state.turns.some((turn) => turn.done && !turn.error && !!turn.assistant)}
+                  disabled={state.inflight}
+                  labels={CHAT_REPORT_LABELS}
+                  messageTarget={reportStatus}
+                />
+              </>
             )}
             {/* The sidebar's copy of this is the one reachable from every
                 route; this one is where the wish arrives — at the foot of an
@@ -597,6 +626,12 @@ export function Chat() {
                 {topicError.message}
               </p>
             )}
+            {/* The whole-chat report outcome lands here: beside its icon it would widen the header row. */}
+            <div
+              ref={setReportStatus}
+              data-testid="chat-report-status"
+              className="mb-3 flex justify-end empty:hidden"
+            />
           </div>
           <div
             ref={transcript.ref}
@@ -611,7 +646,7 @@ export function Chat() {
                   // eslint-disable-next-line @eslint-react/no-array-index-key
                   key={i}
                   turn={t}
-                  sessionId={t.meta?.session_id ?? currentSessionId ?? undefined}
+                  sessionId={reportSessionIdOf(t)}
                   turnIdx={i}
                   reportDedupeKeys={reportDedupeKeys}
                 />

@@ -505,3 +505,84 @@ describe('AddAllToReportButton — the collection changes during a run', () => {
     expect(useReportStore.getState().activeReportId).toBeNull()
   })
 })
+
+describe('AddAllToReportButton — copy for rows that are not findings', () => {
+  const labels = {
+    action: 'report.add_chat',
+    busy: 'report.add_chat_busy',
+    confirm: 'report.add_chat_confirm',
+    none: 'report.add_chat_none',
+    failed: 'report.add_chat_failed',
+    tooMany: 'report.add_chat_too_many',
+    tooLarge: 'report.add_chat_too_large'
+  } as const
+
+  function renderLabelled(rows: Row[], qc: QueryClient, disabled?: boolean) {
+    return render(
+      <QueryClientProvider client={qc}>
+        <AddAllToReportButton
+          fetchAll={async () => rows}
+          toItem={toItem}
+          hasRows={rows.length > 0}
+          labels={labels}
+          disabled={disabled}
+        />
+      </QueryClientProvider>
+    )
+  }
+
+  const clickAddChat = () => userEvent.click(screen.getByRole('button', { name: 'Add the whole chat to report' }))
+
+  it('names its action and asks its confirmation in the caller’s words', async () => {
+    const captured: Captured[] = []
+    stubFetch(captured)
+    useReportStore.setState({ activeReportId: 1 })
+    const confirmSpy = vi.fn(() => false)
+    vi.stubGlobal('confirm', confirmSpy)
+    const rows = Array.from({ length: 150 }, (_, i) => ({ chunk_id: `c${i}` }))
+
+    renderLabelled(rows, client())
+    expect(screen.queryByRole('button', { name: /add all findings/i })).not.toBeInTheDocument()
+    await clickAddChat()
+
+    await waitFor(() =>
+      expect(confirmSpy).toHaveBeenCalledWith('Add 150 answers and analyses from this chat to the report?')
+    )
+    expect(captured.some((c) => c.url.includes('/items/batch'))).toBe(false)
+  })
+
+  it('says the whole chat is already there when every item is', async () => {
+    const captured: Captured[] = []
+    const qc = client()
+    useReportStore.setState({ activeReportId: 1 })
+    const existing = reportHolding({ chunk_id: 'c1' })
+    stubFetch(captured, { added: 0, skipped: 0 }, existing)
+    qc.setQueryData<Report>(reportKey(1), existing)
+
+    renderLabelled([{ chunk_id: 'c1' }], qc)
+    await clickAddChat()
+
+    await waitFor(() =>
+      expect(screen.getByTestId('add-all-message')).toHaveTextContent('The whole chat is already in the report')
+    )
+    expect(captured.some((c) => c.url.includes('/items/batch'))).toBe(false)
+  })
+
+  it('refuses above the cap in the caller’s words', async () => {
+    const captured: Captured[] = []
+    stubFetch(captured)
+    useReportStore.setState({ activeReportId: 1 })
+    const rows = Array.from({ length: 2001 }, (_, i) => ({ chunk_id: `c${i}` }))
+
+    renderLabelled(rows, client())
+    await clickAddChat()
+
+    await waitFor(() => expect(screen.getByTestId('add-all-message')).toHaveTextContent(/this chat holds more/i))
+  })
+
+  it('stays disabled while the caller holds it off', () => {
+    stubFetch([])
+    renderLabelled([{ chunk_id: 'c1' }], client(), true)
+    expect(screen.getByRole('button', { name: 'Add the whole chat to report' })).toBeDisabled()
+  })
+})

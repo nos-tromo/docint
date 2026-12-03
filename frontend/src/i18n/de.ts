@@ -696,6 +696,15 @@ export const de: Strings = {
   'report.add_all_too_many': 'Zu viele Funde auf einmal (Grenze {max}) — Auswahl zuerst eingrenzen',
   'report.add_all_too_large':
     'Die Anfrage übersteigt die vom Server akzeptierte Größe — Auswahl eingrenzen und Funde in kleineren Teilmengen hinzufügen',
+  'report.add_chat': 'Ganzen Chat zum Bericht hinzufügen',
+  'report.add_chat_busy': 'Chat wird zum Bericht hinzugefügt…',
+  'report.add_chat_confirm': '{count} Antworten und Analysen aus diesem Chat zum Bericht hinzufügen?',
+  'report.add_chat_none': 'Der ganze Chat ist bereits im Bericht',
+  'report.add_chat_failed': 'Chat konnte nicht hinzugefügt werden — zum Wiederholen klicken',
+  'report.add_chat_too_many':
+    'Dieser Chat enthält mehr, als auf einmal hinzugefügt werden kann (Grenze {max}) — Antworten einzeln hinzufügen',
+  'report.add_chat_too_large':
+    'Der Chat übersteigt die vom Server akzeptierte Größe — Antworten einzeln hinzufügen',
   'report.col_document': 'Dokument',
   'report.col_pages_rows': 'Seiten / Zeilen',
   'report.count_node_one': '{count} Knoten',

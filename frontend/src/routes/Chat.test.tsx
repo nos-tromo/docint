@@ -7,6 +7,7 @@ import { Chat, chatReducer } from './Chat'
 import type { ChatFinalEvent, SessionTopicFocus } from '@/api/types'
 import { chatTranscriptToText } from '@/lib/exports'
 import { useChatFiltersStore } from '@/stores/chatFilters'
+import { useReportStore } from '@/stores/report'
 import { useUiStore } from '@/stores/ui'
 import { useChatUiStore } from '@/stores/chatUi'
 import { useSearchUiStore } from '@/stores/searchUi'
@@ -2025,5 +2026,110 @@ describe('Chat topic focus', () => {
 
     expect(useTopicFocusStore.getState().focus).toBeNull()
     expect(screen.queryByRole('group', { name: 'Topic filter' })).not.toBeInTheDocument()
+  })
+})
+
+describe('Chat — the whole chat to report', () => {
+  const ADD_CHAT = 'Add the whole chat to report'
+  const json = (body: unknown) =>
+    Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+
+  beforeEach(() => {
+    useUiStore.setState({ selectedCollection: 'docs' })
+    useReportStore.setState({ activeReportId: 1 })
+  })
+
+  afterEach(() => {
+    useReportStore.setState({ activeReportId: null })
+    vi.unstubAllGlobals()
+  })
+
+  it('offers nothing to add before the first answer', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response('null', { status: 200 }))))
+    renderChat()
+
+    await screen.findByPlaceholderText(/ask something/i)
+    expect(screen.queryByRole('button', { name: ADD_CHAT })).not.toBeInTheDocument()
+  })
+
+  it('adds a reopened chat in one batch, each answer followed by the analyses it kept', async () => {
+    const batches: Array<{ url: string; body: { items: Array<{ dedupe_key: string }> } }> = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((req: RequestInfo | URL, init?: RequestInit) => {
+        const u = typeof req === 'string' ? req : req.toString()
+        if (u.includes('/items/batch')) {
+          const body = JSON.parse(String(init?.body))
+          batches.push({ url: u, body })
+          return json({ added: body.items.length, skipped: 0, updated: 0, item_count: body.items.length })
+        }
+        if (u.includes('/sessions/') && u.includes('/history')) {
+          return json({
+            messages: [
+              { role: 'user', content: 'Who posted most?' },
+              { role: 'assistant', content: 'Alice did.', sources: [], analyses: [{ id: 'a1', index: 1, title: 'Posts' }] },
+              { role: 'user', content: 'When?' },
+              { role: 'assistant', content: 'In May.', sources: [] }
+            ]
+          })
+        }
+        if (/\/reports\/1(\?|$)/.test(u)) return json({ id: 1, title: 'Case', collection_name: 'docs', items: [] })
+        return Promise.resolve(new Response('null', { status: 200 }))
+      })
+    )
+
+    renderChatWithSession('sess-r')
+    await screen.findByText('In May.')
+    await userEvent.click(screen.getByRole('button', { name: ADD_CHAT }))
+
+    await waitFor(() => expect(batches).toHaveLength(1))
+    expect(batches[0].url).toContain('/reports/1/items/batch?collection=docs')
+    expect(batches[0].body.items.map((item) => item.dedupe_key)).toEqual([
+      'chat:sess-r:0',
+      'analysis:a1',
+      'chat:sess-r:1'
+    ])
+    // The outcome stands under the header, not beside the icon.
+    await waitFor(() => expect(screen.getByTestId('chat-report-status')).toHaveTextContent('3 added, 0 already in report'))
+  })
+
+  it('holds the action off while a further answer is still streaming', async () => {
+    // A finished answer is already addable, so only the stream in flight keeps the button off.
+    let stream!: ReadableStreamDefaultController<Uint8Array>
+    const enc = new TextEncoder()
+    const open = new ReadableStream<Uint8Array>({
+      start(c) {
+        stream = c
+      }
+    })
+    const bodies = [
+      bodyFromString('data: {"response":"Hello","sources":[],"session_id":"sess-1"}\n\n'),
+      open
+    ]
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((req: RequestInfo | URL) => {
+        const u = typeof req === 'string' ? req : req.toString()
+        if (u.includes('/stream_query')) return Promise.resolve({ ok: true, status: 200, body: bodies.shift() })
+        return Promise.resolve(new Response('null', { status: 200 }))
+      })
+    )
+
+    renderChat()
+    const composer = await screen.findByPlaceholderText(/ask something/i)
+    await userEvent.type(composer, 'hi')
+    await userEvent.click(screen.getByRole('button', { name: /send/i }))
+    await waitFor(() => expect(screen.getByRole('button', { name: ADD_CHAT })).toBeEnabled())
+
+    await userEvent.type(composer, 'and then?')
+    await userEvent.click(screen.getByRole('button', { name: /send/i }))
+    await act(async () => stream.enqueue(enc.encode('data: {"token":"Lat"}\n\n')))
+    await waitFor(() => expect(screen.getByRole('button', { name: ADD_CHAT })).toBeDisabled())
+
+    await act(async () => {
+      stream.enqueue(enc.encode('data: {"response":"Later","sources":[],"session_id":"sess-1"}\n\n'))
+      stream.close()
+    })
+    await waitFor(() => expect(screen.getByRole('button', { name: ADD_CHAT })).toBeEnabled())
   })
 })
