@@ -21,6 +21,7 @@ import { useActiveCollection } from '@/hooks/useActiveCollection'
 import { useConfig } from '@/hooks/useConfig'
 import { useReportStore } from '@/stores/report'
 import { useUiStore, watchCollectionChange, type CollectionWatch } from '@/stores/ui'
+import type { Strings } from '@/i18n'
 import { useT } from '@/i18n/LanguageContext'
 
 export const reportsKey = ['reports'] as const
@@ -291,10 +292,14 @@ export interface AddAllOutcome {
  * The run stops before writing (`cancelled`) if the active collection or its
  * owner changes while it waits: requests follow the newly selected owner,
  * while the rows it fetched belong to the collection it started in.
+ *
+ * `confirmKey` names the question asked above the threshold, so a caller whose
+ * rows are not findings (a chat's answers) asks in its own words.
  */
 export function useAddAllToReport<Row>(params: {
   fetchAll: (maxItems: number) => Promise<Row[]>
   toItem: (row: Row) => ReportItemInput
+  confirmKey?: keyof Strings
 }) {
   const t = useT()
   const ensureReport = useEnsureActiveReport()
@@ -350,7 +355,7 @@ export function useAddAllToReport<Row>(params: {
       }
       if (
         items.length > ADD_ALL_CONFIRM_THRESHOLD &&
-        !window.confirm(t('report.add_all_confirm', { count: items.length }))
+        !window.confirm(t(params.confirmKey ?? 'report.add_all_confirm', { count: items.length }))
       ) {
         setOutcome({ status: 'idle', added: 0, skipped: 0, updated: 0 })
         return

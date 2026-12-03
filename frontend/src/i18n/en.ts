@@ -669,6 +669,13 @@ export const en = {
   'report.add_all_too_many': 'Too many findings to add at once (limit {max}) — narrow the selection first',
   'report.add_all_too_large':
     'The batch is larger than the server accepts — narrow the selection and add the findings in smaller sets',
+  'report.add_chat': 'Add the whole chat to report',
+  'report.add_chat_busy': 'Adding the chat to report…',
+  'report.add_chat_confirm': 'Add {count} answers and analyses from this chat to the report?',
+  'report.add_chat_none': 'The whole chat is already in the report',
+  'report.add_chat_failed': 'Could not add the chat — click to retry',
+  'report.add_chat_too_many': 'This chat holds more than can be added at once (limit {max}) — add its answers one by one',
+  'report.add_chat_too_large': 'The chat is larger than the server accepts — add its answers one by one',
   'report.col_document': 'Document',
   'report.col_pages_rows': 'Pages / rows',
   'report.count_node_one': '{count} node',
