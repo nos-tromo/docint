@@ -1,8 +1,13 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import {
   analysisReportItem,
+  chatAnswerItem,
   chatAnswerSnapshot,
+  chatReportItems,
   chunkTextOf,
+  dedupeSources,
+  turnAnalyses,
+  type ReportableTurn,
   entityFindingSnapshot,
   hasImageParts,
   hateSpeechSnapshot,
@@ -218,5 +223,100 @@ describe('reportSnapshots', () => {
       dedupe_key: 'analysis:a1',
       snapshot: { analysis_id: 'a1' }
     })
+  })
+})
+
+/** A finished, saved answer; tests vary one field at a time. */
+function answered(overrides: Partial<ReportableTurn> = {}): ReportableTurn {
+  return { user: 'Who signed?', assistant: 'Alice [1].', done: true, meta: { sources: [] }, ...overrides }
+}
+
+describe('dedupeSources', () => {
+  it('drops an image source that only duplicates a resolvable sibling, keeping distinct chunks', () => {
+    const kept = dedupeSources([
+      { filename: 'img.jpg', file_hash: 'h1', text: 'A' },
+      { filename: 'img.jpg', text: 'B' },
+      { filename: 'doc.pdf', file_hash: 'h2', page: 3, text: 'first' },
+      { filename: 'doc.pdf', file_hash: 'h2', page: 7, text: 'second' },
+      { filename: 'doc.pdf', file_hash: 'h2', page: 7, text: 'second' }
+    ])
+    expect(kept.map((s) => [s.filename, s.page ?? null, s.text])).toEqual([
+      ['img.jpg', null, 'A'],
+      ['doc.pdf', 3, 'first'],
+      ['doc.pdf', 7, 'second']
+    ])
+  })
+})
+
+describe('chatAnswerItem', () => {
+  it('builds exactly the snapshot the per-answer toggle always sent', () => {
+    const sources = [
+      { filename: 'img.jpg', file_hash: 'h1', text: 'A', citation_index: 1 },
+      { filename: 'img.jpg', text: 'B' }
+    ]
+    expect(chatAnswerItem(answered({ meta: { sources } }), 's1', 2)).toEqual(
+      chatAnswerSnapshot({
+        sessionId: 's1',
+        turnIdx: 2,
+        userText: 'Who signed?',
+        modelResponse: 'Alice [1].',
+        sources: [sources[0]]
+      })
+    )
+  })
+
+  it('keys a stateless answer by its own id, not by the session', () => {
+    expect(chatAnswerItem(answered({ unsavedId: 'k1' }), 's1', 0)?.dedupe_key).toBe('chat:stateless-k1:0')
+    expect(chatAnswerItem(answered({ unsavedId: 'k1' }), undefined, 0)?.dedupe_key).toBe('chat:stateless-k1:0')
+  })
+
+  it('is null for a turn that is unfinished, failed, empty, or saved nowhere', () => {
+    expect(chatAnswerItem(answered({ done: false }), 's1', 0)).toBeNull()
+    expect(chatAnswerItem(answered({ error: 'The stream ended.' }), 's1', 0)).toBeNull()
+    expect(chatAnswerItem(answered({ assistant: '' }), 's1', 0)).toBeNull()
+    expect(chatAnswerItem(answered(), undefined, 0)).toBeNull()
+    expect(chatAnswerItem(answered(), 's1', undefined)).toBeNull()
+  })
+})
+
+describe('turnAnalyses', () => {
+  it('keeps only entries that carry an id', () => {
+    const analyses = [{ id: 'a1' }, null, { title: 'no id' }] as unknown as NonNullable<ReportableTurn['meta']>['analyses']
+    expect(turnAnalyses({ meta: { sources: [], analyses } }).map((a) => a.id)).toEqual(['a1'])
+    expect(turnAnalyses({ meta: null })).toEqual([])
+  })
+})
+
+describe('chatReportItems', () => {
+  it('lists each answer, then the analyses it kept, in transcript order', () => {
+    const turns = [
+      answered({ meta: { sources: [], analyses: [{ id: 'a1' }, { id: 'a2' }] as never } }),
+      answered({ user: 'When?', assistant: 'In May.' })
+    ]
+    expect(chatReportItems(turns, () => 's1').map((item) => item.dedupe_key)).toEqual([
+      'chat:s1:0',
+      'analysis:a1',
+      'analysis:a2',
+      'chat:s1:1'
+    ])
+  })
+
+  it('skips a failed turn but keeps its place, as the per-answer toggles count it', () => {
+    const turns = [answered(), answered({ error: 'The stream ended.' }), answered({ user: 'When?', assistant: 'In May.' })]
+    expect(chatReportItems(turns, () => 's1').map((item) => item.dedupe_key)).toEqual(['chat:s1:0', 'chat:s1:2'])
+  })
+
+  it('asks the caller for each turn’s session and keys stateless turns by their own id', () => {
+    const turns = [answered({ unsavedId: 'k1' }), answered()]
+    const sessionIdOf = vi.fn(() => 's1')
+    expect(chatReportItems(turns, sessionIdOf).map((item) => item.dedupe_key)).toEqual([
+      'chat:stateless-k1:0',
+      'chat:s1:1'
+    ])
+    expect(sessionIdOf).toHaveBeenCalledTimes(2)
+  })
+
+  it('is empty for a transcript with nothing to add', () => {
+    expect(chatReportItems([answered({ done: false })], () => 's1')).toEqual([])
   })
 })

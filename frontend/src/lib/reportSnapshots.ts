@@ -1,4 +1,12 @@
-import type { HateSpeechRow, NerSourceRow, ReportItemInput, Source } from '@/api/types'
+import type {
+  Analysis,
+  AnalysisSummary,
+  ChatFinalEvent,
+  HateSpeechRow,
+  NerSourceRow,
+  ReportItemInput,
+  Source
+} from '@/api/types'
 import type { TopicsOverview } from '@/api/topics'
 import type { TranslationPayload } from '@/hooks/useTranslatable'
 
@@ -90,6 +98,112 @@ export function chatAnswerSnapshot(params: {
       }))
     }
   }
+}
+
+/**
+ * The part of a chat turn its report items are built from. Structural, so this
+ * module needs no component: the transcript's `ChatTurnData` satisfies it.
+ */
+export interface ReportableTurn {
+  user: string
+  assistant: string
+  done: boolean
+  error?: string | null
+  /** Set on a stateless turn, which names itself for the report (see `ChatTurnData`). */
+  unsavedId?: string
+  meta: Pick<ChatFinalEvent, 'sources' | 'analyses'> | null
+}
+
+/**
+ * The sources an answer shows, and so the ones its report item freezes.
+ *
+ * Image-only ingests emit a text source plus an image source for the same file;
+ * the image source often lacks `file_hash`, so its preview link 404s. Only those
+ * broken-preview duplicates are dropped: every other distinct chunk stays, so a
+ * multi-reference answer keeps all its citations (transcript segments and
+ * multi-page PDFs share a filename but point at different chunks).
+ *
+ * @param sources - The turn's sources as the answer arrived with them.
+ * @returns The sources without broken-preview duplicates, in their order.
+ */
+export function dedupeSources(sources: Source[]): Source[] {
+  const filenameHasResolvableSibling = new Set<string>()
+  for (const s of sources) {
+    if (s.file_hash && s.filename) filenameHasResolvableSibling.add(s.filename)
+  }
+  const seen = new Set<string>()
+  const out: Source[] = []
+  for (const s of sources) {
+    if (!s.file_hash && s.filename && filenameHasResolvableSibling.has(s.filename)) {
+      continue
+    }
+    // Filename + page/row + a text-prefix fingerprint: plain-text files have no page/row at all.
+    const key = [s.filename ?? '', s.page ?? '', s.row ?? '', (s.text ?? s.preview_text ?? '').slice(0, 120)].join('|')
+    if (seen.has(key)) continue
+    seen.add(key)
+    out.push(s)
+  }
+  return out
+}
+
+/**
+ * The analyses a turn kept: in full from its final frame, as summaries from its history.
+ *
+ * @param turn - The turn.
+ * @returns Its analyses, a malformed entry left out; none when the turn carries no list.
+ */
+export function turnAnalyses(turn: Pick<ReportableTurn, 'meta'>): Array<Analysis | AnalysisSummary> {
+  const analyses = turn.meta?.analyses
+  if (!Array.isArray(analyses)) return []
+  return analyses.filter((entry) => typeof entry === 'object' && entry !== null && typeof entry.id === 'string')
+}
+
+/**
+ * One chat answer as a report item, or `null` when it cannot be one.
+ *
+ * The single rule behind both the per-answer toggle and "add the whole chat",
+ * so the two can never disagree on a dedupe key or a snapshot.
+ *
+ * @param turn - The turn.
+ * @param sessionId - The session the turn was saved in; ignored for a stateless turn.
+ * @param turnIdx - The turn's position in the transcript.
+ * @returns The item, or `null` for an unfinished, failed or empty turn, or one with no session.
+ */
+export function chatAnswerItem(
+  turn: ReportableTurn,
+  sessionId: string | undefined,
+  turnIdx: number | undefined
+): ReportItemInput | null {
+  const reportSessionId = turn.unsavedId ? `stateless-${turn.unsavedId}` : sessionId
+  // A failed turn is never saved: after a reload the next saved answer takes its index, and so its report key.
+  if (!turn.done || turn.error || !turn.assistant || !reportSessionId || turnIdx == null) return null
+  return chatAnswerSnapshot({
+    sessionId: reportSessionId,
+    turnIdx,
+    userText: turn.user,
+    modelResponse: turn.assistant,
+    sources: dedupeSources(turn.meta?.sources ?? [])
+  })
+}
+
+/**
+ * A whole chat as report items: each answer followed by the analyses it kept, in transcript order.
+ *
+ * @param turns - The transcript.
+ * @param sessionIdOf - The session a turn was saved in, by the rule the transcript passes to each turn.
+ * @returns The items, skipping answers that cannot be one (see `chatAnswerItem`).
+ */
+export function chatReportItems<Turn extends ReportableTurn>(
+  turns: Turn[],
+  sessionIdOf: (turn: Turn) => string | undefined
+): ReportItemInput[] {
+  const items: ReportItemInput[] = []
+  turns.forEach((turn, turnIdx) => {
+    const answer = chatAnswerItem(turn, sessionIdOf(turn), turnIdx)
+    if (answer) items.push(answer)
+    for (const entry of turnAnalyses(turn)) items.push(analysisReportItem(entry.id))
+  })
+  return items
 }
 
 export function entityFindingSnapshot(

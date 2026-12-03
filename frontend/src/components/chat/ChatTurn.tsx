@@ -12,7 +12,7 @@ import {
   UserBubble,
   WarningIcon
 } from '@infra/ui'
-import type { AgentAction, AgentReason, AgentStep, AgentTrail, Analysis, AnalysisSummary, ChatFinalEvent, Source } from '@/api/types'
+import type { AgentAction, AgentReason, AgentStep, AgentTrail, ChatFinalEvent } from '@/api/types'
 import type { Strings } from '@/i18n'
 import { cn } from '@/lib/cn'
 import { AnalysisCard } from './AnalysisCard'
@@ -21,7 +21,7 @@ import { AnswerEntities } from './AnswerEntities'
 import { ValidationBanner } from './ValidationBanner'
 import { AddToReportButton } from '@/components/report/AddToReportButton'
 import { MarkdownProse } from '@/components/common/MarkdownProse'
-import { analysisReportItem, chatAnswerSnapshot } from '@/lib/reportSnapshots'
+import { analysisReportItem, chatAnswerItem, dedupeSources, turnAnalyses } from '@/lib/reportSnapshots'
 import { retrievalTargetUsed, type NamedTarget } from '@/lib/retrievalTargetUsed'
 import { useT } from '@/i18n/LanguageContext'
 
@@ -119,39 +119,6 @@ function TargetUsedChip({ target }: { target: NamedTarget }) {
       <span className="truncate">{label}</span>
     </span>
   )
-}
-
-function dedupeSources(sources: Source[]): Source[] {
-  // Image-only ingests emit a text-source plus an image-source for the
-  // same file; the image-source often lacks file_hash, so its preview
-  // link 404s. Drop those broken-preview duplicates only — keep every
-  // other distinct chunk so multi-reference answers surface all of
-  // their citations (transcript segments, multi-page PDFs, etc. share a
-  // filename but point at different chunks).
-  const filenameHasResolvableSibling = new Set<string>()
-  for (const s of sources) {
-    if (s.file_hash && s.filename) filenameHasResolvableSibling.add(s.filename)
-  }
-  const seen = new Set<string>()
-  const out: Source[] = []
-  for (const s of sources) {
-    if (!s.file_hash && s.filename && filenameHasResolvableSibling.has(s.filename)) {
-      continue
-    }
-    // Discriminate chunks by filename + page/row + a text-prefix
-    // fingerprint so distinct chunks from the same page/file survive
-    // (plain-text files have no page/row at all).
-    const key = [
-      s.filename ?? '',
-      s.page ?? '',
-      s.row ?? '',
-      (s.text ?? s.preview_text ?? '').slice(0, 120)
-    ].join('|')
-    if (seen.has(key)) continue
-    seen.add(key)
-    out.push(s)
-  }
-  return out
 }
 
 /** Catalog copy per trail token. A token missing here renders no notice, never a crash. */
@@ -396,13 +363,6 @@ function ReasonNotice({ reason }: { reason: AgentReason }) {
   )
 }
 
-/** The analyses a turn kept: in full from its final frame, as summaries from its history. A malformed entry is left out. */
-function analysesOf(turn: ChatTurnData): Array<Analysis | AnalysisSummary> {
-  const analyses = turn.meta?.analyses
-  if (!Array.isArray(analyses)) return []
-  return analyses.filter((entry) => typeof entry === 'object' && entry !== null && typeof entry.id === 'string')
-}
-
 /** Says the answer carries the model's own judgement. */
 function AssessmentNotice({ trail }: { trail: AgentTrail }) {
   const t = useT()
@@ -438,18 +398,7 @@ export function ChatTurn({
 }) {
   const t = useT()
   const sources = dedupeSources(turn.meta?.sources ?? [])
-  const reportSessionId = turn.unsavedId ? `stateless-${turn.unsavedId}` : sessionId
-  // A failed turn is never saved: after a reload the next saved answer takes its index, and so its report key.
-  const reportItem =
-    turn.done && !turn.error && turn.assistant && reportSessionId && turnIdx != null
-      ? chatAnswerSnapshot({
-          sessionId: reportSessionId,
-          turnIdx,
-          userText: turn.user,
-          modelResponse: turn.assistant,
-          sources
-        })
-      : null
+  const reportItem = chatAnswerItem(turn, sessionId, turnIdx)
   const inReport = reportItem != null && (reportDedupeKeys?.has(reportItem.dedupe_key) ?? false)
   // Any agent turn's trail, and the one a plain answer carries when an agent turn handed it over.
   const trail = turn.done ? (turn.meta?.agent ?? null) : null
@@ -462,7 +411,7 @@ export function ChatTurn({
   const answerKey =
     assessment && trail && Object.hasOwn(ANSWER_COPY, trail.answer) ? ANSWER_COPY[trail.answer] : undefined
   const targetUsed = retrievalTargetUsed(turn.meta)
-  const analyses = analysesOf(turn)
+  const analyses = turnAnalyses(turn)
   const copyable = turn.done && !!turn.assistant
   return (
     <article className="space-y-3">

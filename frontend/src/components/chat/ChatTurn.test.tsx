@@ -9,6 +9,8 @@ import { ChatTurn, type ChatTurnData } from './ChatTurn'
 import type { AgentReason, AgentStep, AgentTrail, ChatFinalEvent } from '@/api/types'
 import { en } from '@/i18n/en'
 import { LanguageContext } from '@/i18n/LanguageContext'
+import { chatReportItems } from '@/lib/reportSnapshots'
+import { useReportStore } from '@/stores/report'
 import { useUiStore } from '@/stores/ui'
 import { ANALYSIS } from '@/test/analysis'
 
@@ -344,6 +346,56 @@ describe('ChatTurn', () => {
     )
 
     expect(screen.queryByRole('button', { name: 'Add to report' })).not.toBeInTheDocument()
+  })
+
+  it('adds exactly the item the whole-chat action builds for the same turn', async () => {
+    // Two builders would drift apart, and a chat added whole would then sit in
+    // the report beside its own answers under different keys.
+    const posted: Array<{ url: string; body: unknown }> = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (u: string, init?: RequestInit) => {
+        if (init?.method === 'POST') posted.push({ url: String(u), body: JSON.parse(String(init.body)) })
+        return { ok: true, status: 200, json: async () => ({ id: 9 }) }
+      })
+    )
+    onTestFinished(() => {
+      vi.unstubAllGlobals()
+      useReportStore.setState({ activeReportId: null })
+    })
+    useReportStore.setState({ activeReportId: 1 })
+    const turn: ChatTurnData = {
+      user: 'who?',
+      assistant: 'Alice [1].',
+      done: true,
+      meta: {
+        session_id: 's',
+        sources: [
+          { filename: 'img.jpg', file_hash: 'h1', text: 'A', citation_index: 1 },
+          { filename: 'img.jpg', text: 'B' }
+        ]
+      } as unknown as ChatFinalEvent
+    }
+
+    renderTurn(turn, 'en', { sessionId: 's', turnIdx: 3, reportDedupeKeys: new Set<string>() })
+    await userEvent.click(screen.getByRole('button', { name: 'Add to report' }))
+
+    // Three unfinished turns ahead put it at index 3, where the transcript placed it.
+    const pending: ChatTurnData = { user: '', assistant: '', done: false, meta: null }
+    const expected = chatReportItems([pending, pending, pending, turn], () => 's')
+    await vi.waitFor(() => expect(posted).toHaveLength(1))
+    expect(posted[0].url).toContain('/reports/1/items')
+    expect(posted[0].body).toEqual(expected[0])
+    expect(expected).toHaveLength(1)
+  })
+
+  it('shows an answer the whole-chat action added as already in the report', () => {
+    const turn: ChatTurnData = { user: 'who?', assistant: 'Alice.', done: true, meta: null }
+    const [item] = chatReportItems([turn], () => 's')
+
+    renderTurn(turn, 'en', { sessionId: 's', turnIdx: 0, reportDedupeKeys: new Set([item.dedupe_key]) })
+
+    expect(screen.getByRole('button', { name: 'In report' })).toHaveAttribute('aria-pressed', 'true')
   })
 
   it('shows no retry notice on an ordinary answer', () => {
