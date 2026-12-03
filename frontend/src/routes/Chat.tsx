@@ -633,10 +633,12 @@ export function Chat() {
               className="mb-3 flex justify-end empty:hidden"
             />
           </div>
+          {/* `relative` holds each turn's absolutely positioned `sr-only` label in here; without it
+              the labels escape to the document and the page scrolls below the app. */}
           <div
             ref={transcript.ref}
             onScroll={transcript.onScroll}
-            className="flex-1 min-h-0 overflow-auto"
+            className="relative flex-1 min-h-0 overflow-auto"
           >
             <div className="mx-auto w-full max-w-3xl space-y-6 px-4">
               {state.turns.map((t, i) => (

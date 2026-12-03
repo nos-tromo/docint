@@ -2133,3 +2133,34 @@ describe('Chat — the whole chat to report', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: ADD_CHAT })).toBeEnabled())
   })
 })
+
+describe('Chat transcript layout', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('keeps every hidden label inside the transcript, so the page itself never scrolls', async () => {
+    // An `sr-only` label is `position: absolute`; with no positioned ancestor up to the scroller it
+    // escapes the transcript and stretches the document, and the page scrolls past the app.
+    useUiStore.setState({ selectedCollection: 'docs' })
+    mockHistoryFetch([
+      { role: 'user', content: 'First question' },
+      { role: 'assistant', content: 'First answer', sources: [] },
+      { role: 'user', content: 'Second question' },
+      { role: 'assistant', content: 'Second answer', sources: [] }
+    ])
+
+    renderChatWithSession('sess-layout')
+    await screen.findByText('Second answer')
+
+    const labels = screen.getAllByText('You')
+    expect(labels).toHaveLength(2)
+    for (const label of labels) {
+      expect(label).toHaveClass('sr-only')
+      const scroller = label.closest('.overflow-auto')
+      expect(scroller).not.toBeNull()
+      const path: Element[] = []
+      for (let el = label.parentElement; el && el !== scroller; el = el.parentElement) path.push(el)
+      path.push(scroller as Element)
+      expect(path.some((el) => el.matches('.relative, .absolute, .fixed, .sticky'))).toBe(true)
+    }
+  })
+})
