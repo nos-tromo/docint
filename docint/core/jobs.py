@@ -47,6 +47,7 @@ from docint.utils.env_cfg import (
     load_extract_concurrency,
     load_ingest_concurrency,
     load_logging_env,
+    load_questions_concurrency,
     load_summary_concurrency,
     load_topics_concurrency,
 )
@@ -103,6 +104,14 @@ KIND_EVENTS: dict[str, dict[str, str]] = {
         "cancelled": "topics_cancelled",
         "failed_code": "topics_failed",
         "failed_message": "Topics run failed.",
+    },
+    "questions": {
+        "started": "questions_started",
+        "progress": "questions_progress",
+        "complete": "questions_completed",
+        "cancelled": "questions_cancelled",
+        "failed_code": "questions_failed",
+        "failed_message": "Question run failed.",
     },
 }
 
@@ -274,6 +283,10 @@ class IngestJobState:
     #: that created the job, which the job's audit events are recorded with.
     #: Opaque here; the runner reads it.
     audit: Any = field(default=None, repr=False)
+    #: What the runner works through, as its route froze it (a question list's
+    #: questions and settings). Opaque here, and never in a snapshot, a frame
+    #: or a log line: it can hold a user's own words.
+    payload: Any = field(default=None, repr=False)
     #: The stored artifact a finished extract job produced, if any.
     artifact: dict[str, Any] | None = None
     batch_dir: Path | None = None
@@ -483,6 +496,7 @@ class IngestJobManager:
         summary_concurrency: int | None = None,
         extract_concurrency: int | None = None,
         topics_concurrency: int | None = None,
+        questions_concurrency: int | None = None,
     ) -> None:
         """Initialize the manager.
 
@@ -501,6 +515,9 @@ class IngestJobManager:
             topics_concurrency (int | None): Worker semaphore size for
                 ``kind="topics"`` jobs. Defaults to
                 :func:`docint.utils.env_cfg.load_topics_concurrency`.
+            questions_concurrency (int | None): Worker semaphore size for
+                ``kind="questions"`` jobs. Defaults to
+                :func:`docint.utils.env_cfg.load_questions_concurrency`.
         """
         self._runner = runner
         self._jobs: dict[str, IngestJobState] = {}
@@ -519,6 +536,9 @@ class IngestJobManager:
             "report_pdf": render_slot,
             "topics": asyncio.Semaphore(
                 topics_concurrency if topics_concurrency is not None else load_topics_concurrency()
+            ),
+            "questions": asyncio.Semaphore(
+                questions_concurrency if questions_concurrency is not None else load_questions_concurrency()
             ),
         }
         self._tasks: set[asyncio.Task[None]] = set()
@@ -632,6 +652,7 @@ class IngestJobManager:
         operator: str | None = None,
         action: str | None = None,
         topics_options: dict[str, Any] | None = None,
+        payload: Any = None,
         upload_lead_s: float = 0.0,
         audit: Any = None,
     ) -> tuple[IngestJobState, bool]:
@@ -687,6 +708,8 @@ class IngestJobManager:
             action (str | None): A topics job's action. Topics-only.
             topics_options (dict[str, Any] | None): A topics job's settings
                 for its action. Topics-only.
+            payload (Any): What the runner works through, frozen by the route
+                (a question list). Never echoed.
             upload_lead_s (float): Seconds the run had already spent before
                 this job existed (an ingest's upload leg). Folded into the
                 duration the job logs and reports. Ignored when an in-flight
@@ -723,6 +746,7 @@ class IngestJobManager:
                 operator=operator,
                 action=action,
                 topics_options=topics_options,
+                payload=payload,
                 upload_lead_s=upload_lead_s,
                 audit=audit,
             )
@@ -749,6 +773,7 @@ class IngestJobManager:
         operator: str | None = None,
         action: str | None = None,
         topics_options: dict[str, Any] | None = None,
+        payload: Any = None,
         upload_lead_s: float = 0.0,
         audit: Any = None,
     ) -> IngestJobState:
@@ -774,14 +799,17 @@ class IngestJobManager:
                 keeps ``TOPICS_ON_INGEST``. Ingest-only.
             resolve (bool): Whether entity resolution follows the ingest.
                 Ingest-only.
-            kind (str): ``"ingest"``, ``"summary"``, ``"extract"``, ``"report_pdf"`` or ``"topics"``.
-            target (str | None): The one source an extract covers.
+            kind (str): ``"ingest"``, ``"summary"``, ``"extract"``, ``"report_pdf"``, ``"topics"`` or
+                ``"questions"``.
+            target (str | None): The one source an extract covers, the report a PDF renders, or
+                the session a question list fills.
             reference_number (str | None): Case file an extract is filed
                 under. Extract-only.
             operator (str | None): Who asked for the extract. Extract-only.
             action (str | None): A topics job's action. Topics-only.
             topics_options (dict[str, Any] | None): A topics job's settings
                 for its action. Topics-only.
+            payload (Any): What the runner works through. Never echoed.
             upload_lead_s (float): Seconds the run had already spent before
                 this job existed. Clamped here — it reaches the server as a
                 client-reported number, and it bounds a log line, so it must
@@ -808,6 +836,7 @@ class IngestJobManager:
             operator=operator,
             action=action,
             topics_options=topics_options,
+            payload=payload,
             batch_dir=batch_dir,
             hybrid=hybrid,
             ner=ner,
@@ -889,6 +918,33 @@ class IngestJobManager:
                 state.physical == physical and state.status in (JobStatus.QUEUED, JobStatus.RUNNING)
                 for state in self._jobs.values()
             )
+
+    def find_active(self, owner: str, kind: str, target: str) -> IngestJobState | None:
+        """Return the owner's unfinished job of a kind for a target, from any thread.
+
+        For a synchronous route that must refuse to touch what a job is filling
+        (a chat turn in a session a question list is writing to). Reads a copy
+        of the registry without the asyncio lock, which a worker thread cannot
+        take: a job created or finished a moment ago may be missed or still
+        seen, as with any point-in-time read.
+
+        Args:
+            owner (str): Resolved principal.
+            kind (str): The job kind.
+            target (str): The job's target.
+
+        Returns:
+            IngestJobState | None: The queued/running job, if one exists.
+        """
+        for state in list(self._jobs.values()):
+            if (
+                state.owner == owner
+                and state.kind == kind
+                and state.target == target
+                and state.status in (JobStatus.QUEUED, JobStatus.RUNNING)
+            ):
+                return state
+        return None
 
     def _active_locked(self, owner: str, physical: str, kind: str = "ingest") -> IngestJobState | None:
         """Find the owner's unfinished job for a collection; caller must hold ``self._lock``.

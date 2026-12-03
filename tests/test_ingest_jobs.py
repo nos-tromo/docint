@@ -1520,3 +1520,66 @@ async def test_a_cancelled_job_can_be_dismissed_like_any_finished_one() -> None:
     assert state.status is JobStatus.CANCELLED
     assert await manager.remove(state.job_id, "alice") is True
     await manager.stop()
+
+
+@pytest.mark.anyio
+async def test_a_question_list_run_has_its_own_events_and_slot() -> None:
+    """A ``questions`` job frames its lifecycle under its own names, on its own semaphore."""
+    manager = IngestJobManager(runner=_noop_runner, questions_concurrency=1)
+    state, created = await manager.create_if_idle(
+        owner="alice", logical_name="mydocs", physical="p1", kind="questions", target="session-1"
+    )
+    await _drain(manager, state)
+    frames = state.history()
+
+    assert created
+    assert _events(frames)[0] == "questions_started"
+    assert _events(frames)[-1] == "questions_completed"
+    assert _data_of(frames[0])["target"] == "session-1"
+    await manager.stop()
+
+
+@pytest.mark.anyio
+async def test_a_jobs_payload_reaches_no_snapshot_frame_or_repr() -> None:
+    """The questions a run carries are the user's own words: the registry never echoes them."""
+    question = "Who signed the ZEBRA-7731 minutes?"
+    manager = IngestJobManager(runner=_noop_runner)
+    state, _ = await manager.create_if_idle(
+        owner="alice",
+        logical_name="mydocs",
+        physical="p1",
+        kind="questions",
+        target="session-1",
+        payload={"questions": (question,)},
+    )
+    await _drain(manager, state)
+
+    assert state.payload == {"questions": (question,)}
+    assert "ZEBRA-7731" not in json.dumps(state.snapshot())
+    assert all("ZEBRA-7731" not in frame for frame in state.history())
+    assert "ZEBRA-7731" not in repr(state)
+    await manager.stop()
+
+
+@pytest.mark.anyio
+async def test_find_active_names_the_unfinished_job_for_a_target() -> None:
+    """Owner, kind and target must all match, and a finished job no longer counts."""
+    release = threading.Event()
+
+    def _blocked(state: IngestJobState, push: Callable[[str, dict[str, Any]], None]) -> dict[str, Any]:
+        release.wait(5)
+        return {"empty": False, "resolution": None}
+
+    manager = IngestJobManager(runner=_blocked)
+    state, _ = await manager.create_if_idle(
+        owner="alice", logical_name="mydocs", physical="p1", kind="questions", target="session-1"
+    )
+
+    assert manager.find_active("alice", "questions", "session-1") is state
+    assert manager.find_active("bob", "questions", "session-1") is None
+    assert manager.find_active("alice", "questions", "session-2") is None
+    assert manager.find_active("alice", "extract", "session-1") is None
+    release.set()
+    await _drain(manager, state)
+    assert manager.find_active("alice", "questions", "session-1") is None
+    await manager.stop()

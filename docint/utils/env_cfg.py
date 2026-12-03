@@ -2972,6 +2972,78 @@ def load_topics_concurrency(default: int = 1) -> int:
     return value
 
 
+def _positive_int_env(name: str, default: int) -> int:
+    """Read a whole number of at least 1 from the environment.
+
+    Args:
+        name (str): The variable.
+        default (int): Fallback when it is unset or unparseable.
+
+    Returns:
+        int: The value, clamped to at least 1.
+    """
+    raw = os.getenv(name, "").strip()
+    if not raw:
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        logger.warning("Invalid {} {!r}; using {}.", name, raw, default)
+        return default
+    if value < 1:
+        logger.warning("{} {} is < 1; clamping to 1.", name, value)
+        return 1
+    return value
+
+
+def load_questions_concurrency(default: int = 2) -> int:
+    """Max question-list runs answered concurrently, across all users.
+
+    Read from ``DOCINT_QUESTIONS_CONCURRENCY``. Defaults to 2: a run answers
+    its questions one after another, so this bounds the model slots batch work
+    takes from interactive chat, while one long list cannot queue everyone
+    else's.
+
+    Args:
+        default (int): Fallback when the variable is unset or unparseable.
+
+    Returns:
+        int: The configured concurrency, at least 1.
+    """
+    return _positive_int_env("DOCINT_QUESTIONS_CONCURRENCY", default)
+
+
+@dataclass(frozen=True)
+class QuestionListConfig:
+    """Limits on a question-list run.
+
+    Attributes:
+        max_questions (int): Most questions one run may hold.
+        max_chars (int): Most characters one question may hold.
+    """
+
+    max_questions: int
+    max_chars: int
+
+
+def load_question_list_env(default_max_questions: int = 100, default_max_chars: int = 2000) -> QuestionListConfig:
+    """Load the limits a question-list run is held to.
+
+    A list over either limit is refused, never cut.
+
+    Args:
+        default_max_questions (int): Fallback for ``QUESTION_LIST_MAX_QUESTIONS``.
+        default_max_chars (int): Fallback for ``QUESTION_LIST_MAX_CHARS``.
+
+    Returns:
+        QuestionListConfig: The limits, each at least 1.
+    """
+    return QuestionListConfig(
+        max_questions=_positive_int_env("QUESTION_LIST_MAX_QUESTIONS", default_max_questions),
+        max_chars=_positive_int_env("QUESTION_LIST_MAX_CHARS", default_max_chars),
+    )
+
+
 @dataclass(frozen=True)
 class ExtractConfig:
     """Configuration for rendered collection extracts.
