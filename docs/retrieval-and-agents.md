@@ -1355,6 +1355,21 @@ Conversations replayed from the session DB take their numbers from citation
 row order, which is the order the generator saw. Answers written before this
 feature still contain hand-counted ordinals that may not line up.
 
+## Questions of a list
+
+A question of a list (`POST /sessions/question-runs`) is answered by
+`SessionManager.chat(..., independent=True, require_session=True)`: stored in
+the list's chat like any turn, yet asked as if the chat held nothing before it,
+so the same file asks the same questions whatever order they come in. An agent
+turn reads the empty window a stateless turn reads (no exchanges, no earlier
+questions, no summary, no carried passages); a plain lookup runs no history
+rewrite, retrieves with the question as written and binds no prior turn; and
+the validator is handed no previous message. The rolling summary still
+advances, so a turn typed afterwards reads the list's questions and answers as
+its history. `require_session` stores the turn only in a session that still
+exists: one deleted while the question was answered raises `SessionGoneError`
+rather than being written back.
+
 ## Sessions and citations
 
 For session-aware retrieval, `SessionManager.chat()`

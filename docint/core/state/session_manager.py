@@ -462,6 +462,24 @@ class SessionCollectionMismatchError(Exception):
         super().__init__(f"Session '{session_id}' is pinned to collection '{pinned}', not '{requested}'.")
 
 
+class SessionGoneError(Exception):
+    """Raised when a turn that must land in an existing session finds it deleted.
+
+    A question-list run writes into the session its route created. If the user,
+    retention or a collection delete removed that session meanwhile, writing the
+    turn would quietly create it again, so the turn is refused instead.
+    """
+
+    def __init__(self, session_id: str) -> None:
+        """Initialize the error.
+
+        Args:
+            session_id (str): The session that no longer exists.
+        """
+        self.session_id = session_id
+        super().__init__(f"Session '{session_id}' no longer exists.")
+
+
 @dataclass(slots=True)
 class SessionManager:
     """Owns chat session state, persistence, and exports.
@@ -507,7 +525,9 @@ class SessionManager:
         """
         return None
 
-    def start_session(self, requested_id: str | None = None, owner: str | None = None) -> str:
+    def start_session(
+        self, requested_id: str | None = None, owner: str | None = None, *, require_existing: bool = False
+    ) -> str:
         """Ensure a conversation row exists and return its id (no runtime state).
 
         Pure and idempotent: it mints an id when none is supplied, ensures the
@@ -523,6 +543,8 @@ class SessionManager:
                 or resume. A new UUID is minted when omitted. Defaults to None.
             owner (str | None, optional): The principal that owns this session.
                 Stamped on a newly created conversation only. Defaults to None.
+            require_existing (bool): Refuse to create the row; the session must
+                already exist.
 
         Returns:
             str: The ID of the started or resumed session.
@@ -531,6 +553,7 @@ class SessionManager:
             SessionCollectionMismatchError: If ``requested_id`` names an existing
                 conversation pinned to a different collection than the request's
                 active collection.
+            SessionGoneError: With ``require_existing``, when the row is gone.
         """
         if not requested_id:
             requested_id = str(uuid.uuid4())
@@ -539,7 +562,7 @@ class SessionManager:
         self.get_agent_context(requested_id)
 
         with self._session_scope() as s:
-            self._load_or_create_convo(s, requested_id, owner)
+            self._load_or_create_convo(s, requested_id, owner, require_existing=require_existing)
         return requested_id
 
     def get_agent_context(self, session_id: str) -> AgentTurnContext:
@@ -685,6 +708,8 @@ class SessionManager:
         replace_turn_idx: int | None = None,
         retrieval_target: RetrievalTarget = DEFAULT_RETRIEVAL_TARGET,
         agent: bool = False,
+        independent: bool = False,
+        require_session: bool = False,
     ) -> dict[str, Any]:
         """Handle a chat message from the user.
 
@@ -738,6 +763,15 @@ class SessionManager:
                 back to the grounded pipeline pays for; that fallback binds no
                 prior turn, since the engine may be the shared one. ``False``
                 (default) runs the grounded pipeline unchanged.
+            independent (bool): Answer the message as if the session held no
+                earlier turns — an agent turn reads no window, a plain one
+                retrieves with the message itself and binds no prior turn —
+                while still storing the turn in it. A question of a list is
+                answered this way, so its answer does not depend on the
+                questions before it. The rolling summary still advances, so a
+                turn typed afterwards reads the session as usual.
+            require_session (bool): The session must already exist, now and
+                when the turn is stored; a deleted one is never created again.
 
         Returns:
             dict[str, Any]: The response data, including ``turn_idx`` — the
@@ -746,6 +780,7 @@ class SessionManager:
 
         Raises:
             ValueError: If the user message is empty.
+            SessionGoneError: With ``require_session``, when the session is gone.
         """
         if not user_msg.strip():
             logger.error("ValueError: Chat prompt cannot be empty.")
@@ -783,7 +818,7 @@ class SessionManager:
         # Resolve the session per request: ``start_session`` is pure/idempotent
         # (ensures the row, enforces the collection pin) and returns the id we
         # persist under -- no shared instance field is read.
-        session_id = self.start_session(session_id, owner=owner)
+        session_id = self.start_session(session_id, owner=owner, require_existing=require_session)
         coverage_unit = str(self.rag._infer_collection_profile().get("coverage_unit") or "documents")
 
         fallback_trail: dict[str, Any] | None = None
@@ -803,6 +838,8 @@ class SessionManager:
                 replace_turn_idx=replace_turn_idx,
                 turn_started_at=turn_started_at,
                 persist=True,
+                independent=independent,
+                require_session=require_session,
             )
             if started.items is not None:
                 final: dict[str, Any] = {}
@@ -821,6 +858,10 @@ class SessionManager:
         # stricter SessionManager rewrite (which bans prior assistant claims)
         # would clobber it. ``/stream_query`` passes ``False`` to keep its own
         # rewrite while still binding the prior turn below.
+        if independent:
+            # Nothing of the session reaches the turn: no prior turn bound, no history-aware rewrite.
+            prior_turn = None
+            skip_query_rewrite = True
         should_skip_rewrite = prior_turn is not None if skip_query_rewrite is None else skip_query_rewrite
         if should_skip_rewrite:
             retrieval_query = user_msg.strip()
@@ -864,6 +905,7 @@ class SessionManager:
             replace_idx=replace_turn_idx,
             agent_trail=fallback_trail,
             answer_mode="lookup",
+            require_existing=require_session,
         )
         if replace_turn_idx is None:
             self._maybe_update_summary(session_id)
@@ -1111,6 +1153,8 @@ class SessionManager:
         replace_turn_idx: int | None,
         turn_started_at: float,
         persist: bool,
+        independent: bool = False,
+        require_session: bool = False,
     ) -> Iterator[AgentProgress | str | dict[str, Any]]:
         """Answer one turn as an agent turn: the model reads the conversation, calls tools, and answers.
 
@@ -1143,6 +1187,9 @@ class SessionManager:
                 out of the window with every turn after it.
             turn_started_at (float): ``time.monotonic()`` at turn start.
             persist (bool): Whether to write the turn (``False`` when stateless).
+            independent (bool): Read no window, as a stateless turn reads none, while the turn
+                is still stored in the session (see :meth:`chat`).
+            require_session (bool): Store the turn only in a session that still exists.
 
         Yields:
             AgentProgress | str | dict[str, Any]: Steps and answer text as they come, then the
@@ -1157,7 +1204,7 @@ class SessionManager:
         """
         scoped = bool(scoped_node_ids)
         window, carried = self._agent_window(
-            session_id,
+            None if independent else session_id,
             owner,
             replace_turn_idx,
             scoped=scoped,
@@ -1214,6 +1261,7 @@ class SessionManager:
             replace_turn_idx=replace_turn_idx,
             turn_started_at=turn_started_at,
             persist=persist,
+            require_session=require_session,
         )
 
     def _agent_window(
@@ -1291,6 +1339,7 @@ class SessionManager:
         replace_turn_idx: int | None,
         turn_started_at: float,
         persist: bool,
+        require_session: bool = False,
     ) -> dict[str, Any]:
         """Normalize, store and log a finished agent turn, and build its final payload.
 
@@ -1314,6 +1363,7 @@ class SessionManager:
             replace_turn_idx (int | None): Turn to overwrite instead of appending.
             turn_started_at (float): ``time.monotonic()`` at turn start.
             persist (bool): Whether to write the turn.
+            require_session (bool): Store it only in a session that still exists.
 
         Returns:
             dict[str, Any]: The final payload, ``turn_idx`` included (``None`` if not persisted),
@@ -1360,6 +1410,7 @@ class SessionManager:
                 agent_trail=trail,
                 answer_mode=mode,
                 analyses=minted,
+                require_existing=require_session,
             )
             analyses = _stamped(minted, question=user_msg, session_id=session_id, turn_idx=turn_idx)
             if replace_turn_idx is None:
@@ -1509,7 +1560,9 @@ class SessionManager:
                 session.connection().exec_driver_sql("BEGIN")
             yield session
 
-    def _load_or_create_convo(self, session: Session, session_id: str, owner: str | None = None) -> Conversation:
+    def _load_or_create_convo(
+        self, session: Session, session_id: str, owner: str | None = None, *, require_existing: bool = False
+    ) -> Conversation:
         """Load an existing conversation or create a new one.
 
         A pre-existing conversation keeps its recorded owner and collection;
@@ -1525,6 +1578,7 @@ class SessionManager:
             session_id (str): The ID of the session.
             owner (str | None, optional): Principal to stamp on a newly
                 created conversation. Defaults to None.
+            require_existing (bool): Refuse to create the row.
 
         Returns:
             Conversation: The loaded or created conversation.
@@ -1532,9 +1586,12 @@ class SessionManager:
         Raises:
             SessionCollectionMismatchError: When an existing conversation is
                 pinned to a collection other than the request's active one.
+            SessionGoneError: With ``require_existing``, when there is no row.
         """
         active_collection = self.rag.qdrant_collection
         conv = session.get(Conversation, session_id)
+        if conv is None and require_existing:
+            raise SessionGoneError(session_id)
         if conv is None:
             conv = Conversation(id=session_id)
             if active_collection:
@@ -1729,6 +1786,7 @@ class SessionManager:
         agent_trail: dict[str, Any] | None = None,
         answer_mode: AnswerMode | None = None,
         analyses: Sequence[Mapping[str, Any]] = (),
+        require_existing: bool = False,
     ) -> int:
         """Persist a user message and the assistant's response in the database.
 
@@ -1763,15 +1821,20 @@ class SessionManager:
                 for it. Stored stamped (see :func:`_stamped`), with ``user_msg``
                 as their question. A replaced turn's are cleared first, as its
                 citations are.
+            require_existing (bool): Refuse to create the conversation row: a
+                session deleted while the turn was answered stays deleted.
 
         Returns:
             int: The 0-based index of the persisted turn within the
                 conversation. Used by the API layer to attach validation
                 results that complete after this row is written.
+
+        Raises:
+            SessionGoneError: With ``require_existing``, when the session is gone.
         """
         with self._session_scope() as s:
             trail_json = json.dumps(agent_trail, ensure_ascii=False) if agent_trail is not None else None
-            conv = self._load_or_create_convo(s, session_id, owner)
+            conv = self._load_or_create_convo(s, session_id, owner, require_existing=require_existing)
 
             meta = getattr(resp, "metadata", {}) or {}
             rewritten_candidate = (
@@ -2525,6 +2588,28 @@ class SessionManager:
                 s.commit()
                 return True
             return False
+
+    def delete_if_empty(self, session_id: str, owner: str | None) -> bool:
+        """Delete a session the caller owns if it holds no turns.
+
+        A question-list run creates its session before the first answer, so a
+        run stopped or failed before any question was answered would otherwise
+        leave an empty chat behind.
+
+        Args:
+            session_id (str): The session.
+            owner (str | None): Its owner; another principal's session is left alone.
+
+        Returns:
+            bool: Whether it was deleted.
+        """
+        with self._session_scope() as s:
+            conv = s.query(Conversation).filter_by(id=session_id).first()
+            if conv is None or conv.owner != owner or conv.turns:
+                return False
+            s.delete(conv)
+            s.commit()
+            return True
 
     def delete_sessions_for_collection(self, collection: str) -> int:
         """Delete every conversation pinned to a physical collection.

@@ -9290,6 +9290,8 @@ class RAG:
         replace_turn_idx: int | None = None,
         retrieval_target: RetrievalTarget = DEFAULT_RETRIEVAL_TARGET,
         agent: bool = False,
+        independent: bool = False,
+        require_session: bool = False,
     ) -> dict[str, Any]:
         """Proxy chat turns to SessionManager.
 
@@ -9321,6 +9323,11 @@ class RAG:
             retrieval_target (RetrievalTarget): Which evidence may answer the
                 turn. See :mod:`docint.core.retrieval.visual`.
             agent (bool): Forwarded to :class:`SessionManager`; see there.
+            independent (bool): Answer as if the session held no earlier turns,
+                still storing the turn in it; see
+                :meth:`docint.core.state.session_manager.SessionManager.chat`.
+            require_session (bool): The session must already exist; a deleted
+                one is never created again.
 
         Returns:
             dict[str, Any]: The chat response data, including ``turn_idx``.
@@ -9339,6 +9346,8 @@ class RAG:
             replace_turn_idx=replace_turn_idx,
             retrieval_target=retrieval_target,
             agent=agent,
+            independent=independent,
+            require_session=require_session,
         )
 
     def stream_chat(
