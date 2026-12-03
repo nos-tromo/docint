@@ -9,11 +9,12 @@ import os
 import secrets
 import threading
 import time
+import uuid
 import zipfile
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Iterator, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, contextmanager, suppress
-from dataclasses import asdict
+from dataclasses import asdict, dataclass, field
 from dataclasses import replace as dataclass_replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
@@ -118,7 +119,7 @@ from docint.core.state.report_render import (
     pdf_engine_available,
     render_pdf,
 )
-from docint.core.state.session_manager import SessionCollectionMismatchError
+from docint.core.state.session_manager import SessionCollectionMismatchError, SessionGoneError
 from docint.core.state.turn_analysis import served_analysis
 from docint.core.topics.service import Action, TopicsRefused, progress_payload
 from docint.core.topics.store import RUN_ID_PATTERN, TopicStore
@@ -143,6 +144,7 @@ from docint.utils.env_cfg import (
     load_metrics_env,
     load_ner_env,
     load_path_env,
+    load_question_list_env,
     load_resolution_env,
     load_response_validation_env,
     load_summary_env,
@@ -155,6 +157,7 @@ from docint.utils.hashing import compute_file_hash
 from docint.utils.logfmt import PARTIAL_UPLOAD_SUFFIX, describe_inputs, format_bytes
 from docint.utils.logger_cfg import init_logger
 from docint.utils.openai_cfg import EmbeddingEndpointError
+from docint.utils.question_list import check_question_list, parse_question_lines
 from docint.utils.topics_client import TopicsEndpointError
 from docint.utils.translate_client import translate
 
@@ -2087,6 +2090,73 @@ class QueryIn(BaseModel):
     retrieval_target: RetrievalTarget = DEFAULT_RETRIEVAL_TARGET
 
 
+#: The limits a question-list run is held to, read once at import: the request model binds them.
+QUESTION_LIST = load_question_list_env()
+#: Longest file text a run accepts: every question at its limit, with room for blank lines between.
+_QUESTION_TEXT_MAX_CHARS = QUESTION_LIST.max_questions * (QUESTION_LIST.max_chars + 2) * 2
+
+
+class QuestionRunIn(BaseModel):
+    """Request payload for a question-list run: the file's text and the settings every question shares."""
+
+    collection: str
+    # The file as the user picked it; the server splits it, so its count is the one the run keeps.
+    text: str = Field(max_length=_QUESTION_TEXT_MAX_CHARS)
+    metadata_filters: list[MetadataFilterIn] = Field(default_factory=list)
+    retrieval_target: RetrievalTarget = DEFAULT_RETRIEVAL_TARGET
+    reasoning: bool | None = None
+
+
+@dataclass(frozen=True)
+class QuestionRun:
+    """A question-list run as its route froze it: the questions and the settings each is asked under.
+
+    Attributes:
+        questions (tuple[str, ...]): The questions, in the file's order. Kept out of the repr.
+        metadata_filters (tuple[MetadataFilterIn, ...]): The filters every question retrieves under.
+        retrieval_target (RetrievalTarget): Which evidence may answer them.
+        reasoning (bool | None): The reasoning switch at start.
+    """
+
+    questions: tuple[str, ...] = field(repr=False)
+    metadata_filters: tuple[MetadataFilterIn, ...]
+    retrieval_target: RetrievalTarget
+    reasoning: bool | None
+
+    def query(self, question: str, *, session_id: str, collection: str) -> QueryIn:
+        """Build the chat request one question of the run is answered as.
+
+        Args:
+            question (str): The question.
+            session_id (str): The session the run fills.
+            collection (str): The caller's logical collection.
+
+        Returns:
+            QueryIn: The request, as a typed turn in that session would send it.
+        """
+        return QueryIn(
+            question=question,
+            session_id=session_id,
+            collection=collection,
+            metadata_filters=list(self.metadata_filters),
+            retrieval_target=self.retrieval_target,
+            reasoning=self.reasoning,
+        )
+
+    def criteria(self) -> dict[str, object]:
+        """Return the run's audit criteria: its settings and size, never its questions.
+
+        Returns:
+            dict[str, object]: The question count and the settings.
+        """
+        return {
+            "questions": len(self.questions),
+            "retrieval_target": self.retrieval_target,
+            "metadata_filters": filter_criteria(list(self.metadata_filters)),
+            "reasoning": self.reasoning,
+        }
+
+
 class ScopeIn(BaseModel):
     """Request payload for pinning a search scope to a session."""
 
@@ -2497,6 +2567,8 @@ class FrontendConfigOut(BaseModel):
     collection_timeout: int
     max_upload_bytes: int
     report_batch_max_items: int
+    question_list_max_questions: int
+    question_list_max_chars: int
     language: str
     document_retention_days: int | None
     retention_notice_days: int
@@ -2688,6 +2760,8 @@ def get_frontend_config() -> dict[str, int | str | bool | list[str] | None]:
         "collection_timeout": cfg.collection_timeout,
         "max_upload_bytes": cfg.max_upload_bytes,
         "report_batch_max_items": REPORT_BATCH_MAX_ITEMS,
+        "question_list_max_questions": QUESTION_LIST.max_questions,
+        "question_list_max_chars": QUESTION_LIST.max_chars,
         "language": load_language_env().code,
         "document_retention_days": retention.days,
         "retention_notice_days": retention.notice_days,
@@ -3622,11 +3696,162 @@ def _record_chat_turn(
         )
 
 
+def get_job_manager() -> IngestJobManager:
+    """Return the ingest job manager the request handlers should use.
+
+    The application's own manager is a module-level instance built once at
+    import. Routing every handler through this dependency lets a test override
+    it with ``app.dependency_overrides`` and supply a manager of its own,
+    instead of mutating the shared instance's private state between tests.
+
+    Defined ahead of the chat routes, which depend on it; ``job_manager``
+    itself is built further down, once its runner exists.
+
+    Returns:
+        IngestJobManager: The manager backing the ``/ingest/jobs*`` endpoints.
+    """
+    return job_manager
+
+
+def _refuse_while_question_run(jobs: IngestJobManager, payload: QueryIn, owner: str) -> None:
+    """Refuse a typed turn into a session a question-list run is still filling.
+
+    Both would append turns at once, and a turn's index is the session's turn count, read
+    without a lock: two turns could take one index, and a report would key one answer for both.
+
+    Args:
+        jobs (IngestJobManager): The job registry.
+        payload (QueryIn): The turn's request.
+        owner (str): The session's owner.
+
+    Raises:
+        HTTPException: 409 with code ``question_run_active``.
+    """
+    if payload.retrieval_mode == "stateless" or not payload.session_id:
+        return
+    if jobs.find_active(owner, "questions", payload.session_id) is not None:
+        raise HTTPException(
+            status_code=409,
+            detail={"message": "A question list is still filling this chat.", "code": "question_run_active"},
+        )
+
+
+def _ensure_query_engine() -> None:
+    """Build the active collection's index and query engine if this process has none yet."""
+    if getattr(rag, "query_engine", None) is None:
+        if getattr(rag, "index", None) is None:
+            rag.create_index()
+        rag.create_query_engine()
+
+
+def _session_turn(
+    payload: QueryIn,
+    *,
+    session_id: str,
+    owner: str,
+    metadata_filters: Any,
+    vector_store_kwargs: dict[str, Any],
+    scoped_node_ids: Sequence[str] | None,
+    independent: bool = False,
+) -> tuple[dict[str, Any], str | None]:
+    """Answer one turn in a session and store it, as ``/query`` and a question-list run do.
+
+    Runs inside the caller's collection and reasoning scopes. An agent turn reads its own
+    history; its validator is handed the message the question follows, read before the turn
+    is stored. An independent turn (a question of a list) reads no history at all, so its
+    validator gets none either, and it is stored only in a session that still exists.
+
+    Args:
+        payload (QueryIn): The turn's request.
+        session_id (str): The session it is stored in.
+        owner (str): The session's owner.
+        metadata_filters (Any): The compiled request filters, ``None`` without any.
+        vector_store_kwargs (dict[str, Any]): Native query kwargs, the compiled filter in them.
+        scoped_node_ids (Sequence[str] | None): The session's pinned scope, if any.
+        independent (bool): Answer as if the session held no earlier turns, in a session that
+            must still exist (see :meth:`SessionManager.chat`).
+
+    Returns:
+        tuple[dict[str, Any], str | None]: The turn's payload (``turn_idx`` included), and the
+            user message it followed, for the validator.
+    """
+    agent = _agent_turn_allowed(payload.retrieval_target)
+    previous_user_input: str | None = None
+    if agent and not independent and rag.sessions is not None:
+        # Read before the turn is stored: an agent lookup is validated beside the message it follows.
+        prior_turn = rag.sessions.get_prior_turn(session_id, owner=owner)
+        previous_user_input = prior_turn.user_text if prior_turn is not None else None
+    data = rag.chat(
+        payload.question,
+        session_id=session_id,
+        owner=owner,
+        metadata_filters=metadata_filters,
+        metadata_filters_active=(metadata_filters is not None or bool(vector_store_kwargs)),
+        metadata_filter_rules=payload.metadata_filters,
+        vector_store_kwargs=vector_store_kwargs or None,
+        scoped_node_ids=scoped_node_ids or None,
+        retrieval_target=payload.retrieval_target,
+        agent=agent,
+        independent=independent,
+        require_session=independent,
+    )
+    return data, previous_user_input
+
+
+@dataclass(frozen=True)
+class _TurnOutcome:
+    """What a finished turn answered, and the validator's verdict on it.
+
+    Attributes:
+        answer (str): The answer text.
+        sources (list[dict[str, Any]]): Its sources.
+        retrieval_query (str | None): The query a plain lookup retrieved with.
+        validation (dict[str, bool | str | None]): The ``validation_*`` fields.
+    """
+
+    answer: str
+    sources: list[dict[str, Any]]
+    retrieval_query: str | None
+    validation: dict[str, bool | str | None]
+
+
+def _finish_turn(data: Any, *, question: str, previous_user_input: str | None) -> _TurnOutcome:
+    """Read a turn's answer and sources out of its payload and validate it.
+
+    Args:
+        data (Any): The turn's payload.
+        question (str): The user's question, verbatim.
+        previous_user_input (str | None): The message the question followed, if the validator reads one.
+
+    Returns:
+        _TurnOutcome: The answer, its sources and the validation.
+    """
+    payload: dict[str, Any] = data if isinstance(data, dict) else {}
+    answer = str(payload.get("response") or payload.get("answer") or "")
+    sources: list[dict[str, Any]] = payload.get("sources", [])
+    retrieval_query = str(payload.get("retrieval_query") or "") if payload.get("retrieval_query") is not None else None
+    diagnostics = payload.get("summary_diagnostics")
+    # `retrieval_mode` here is the session-routing mode ("session"/"stateless"), not the
+    # retrieval tool, so it is not forwarded as `tool_used`; the orchestrator path
+    # populates `tool_used` on the RetrievalResult instead.
+    validation = _turn_validation(
+        payload,
+        question=question,
+        answer=answer,
+        sources=sources,
+        previous_user_input=previous_user_input,
+        summary_diagnostics=diagnostics if isinstance(diagnostics, dict) else None,
+        retrieval_query=retrieval_query,
+    )
+    return _TurnOutcome(answer=answer, sources=sources, retrieval_query=retrieval_query, validation=validation)
+
+
 @app.post("/query", response_model=QueryOut, tags=["Query"])
 def query(
     payload: QueryIn,
     request: Request,
     op: Operation = Depends(audited("query", "chat.query", also=_CHAT_ALSO)),  # noqa: B008 — FastAPI dependency marker
+    jobs: IngestJobManager = Depends(get_job_manager),  # noqa: B008 — FastAPI dependency marker
 ) -> dict[str, Any]:
     """Handle a query request.
 
@@ -3637,18 +3862,22 @@ def query(
         op (Operation): The audited ``query`` operation; each ``run_python``
             call is its ``disclose`` child and the answer's model call its
             ``ai_call`` child.
+        jobs (IngestJobManager): The job registry, asked whether a question
+            list is filling the session.
 
     Returns:
         QueryOut: The query response containing the answer, sources, and session ID.
 
     Raises:
-        HTTPException: If an error occurs while processing the query.
+        HTTPException: If an error occurs while processing the query; 409 while
+            a question list is filling the session.
     """
     op.container = (payload.collection or "").strip() or None
     op.criteria.update(_chat_criteria(payload))
     try:
         principal = resolve_principal(request)
         physical = _resolve_request_collection(payload.collection, principal)
+        _refuse_while_question_run(jobs, payload, principal.effective_owner)
 
         metadata_filters = build_metadata_filters(payload.metadata_filters)
         vector_store_kwargs = {}
@@ -3665,10 +3894,7 @@ def query(
 
         with audit.forwarding_of(op.context), audit.disclosing(op):
             with rag.collection_scope(physical), rag.reasoning_scope(payload.reasoning):
-                if getattr(rag, "query_engine", None) is None:
-                    if getattr(rag, "index", None) is None:
-                        rag.create_index()
-                    rag.create_query_engine()
+                _ensure_query_engine()
 
                 data: dict[str, Any]
                 previous_user_input: str | None = None
@@ -3715,34 +3941,20 @@ def query(
                     )
                     _apply_turn_topic(session_id, principal.effective_owner, payload.topic_focus)
                     # An agent turn reads its own history, and its fallback binds none on this endpoint.
-                    agent = _agent_turn_allowed(payload.retrieval_target)
-                    if agent and rag.sessions is not None:
-                        # Read before the turn is stored: an agent lookup is validated beside the message it follows.
-                        prior_turn = rag.sessions.get_prior_turn(session_id, owner=principal.effective_owner)
-                        previous_user_input = prior_turn.user_text if prior_turn is not None else None
-                    data = rag.chat(
-                        payload.question,
+                    data, previous_user_input = _session_turn(
+                        payload,
                         session_id=session_id,
                         owner=principal.effective_owner,
                         metadata_filters=metadata_filters,
-                        metadata_filters_active=(metadata_filters is not None or bool(vector_store_kwargs)),
-                        metadata_filter_rules=payload.metadata_filters,
-                        vector_store_kwargs=vector_store_kwargs or None,
-                        scoped_node_ids=scoped_node_ids or None,
-                        retrieval_target=payload.retrieval_target,
-                        agent=agent,
+                        vector_store_kwargs=vector_store_kwargs,
+                        scoped_node_ids=scoped_node_ids,
                     )
                 # Within the request's reasoning scope, so a probe asks the agent client the turn used.
                 if _refused_tools(data):
                     _confirm_tools_rejection()
 
-            answer = str(data.get("response") or data.get("answer") or "") if isinstance(data, dict) else ""
-            sources: list[dict[str, Any]] = data.get("sources", []) if isinstance(data, dict) else []
-            retrieval_query_value: str | None = (
-                str(data.get("retrieval_query") or "")
-                if isinstance(data, dict) and data.get("retrieval_query") is not None
-                else None
-            )
+            outcome = _finish_turn(data, question=payload.question, previous_user_input=previous_user_input)
+            answer, sources = outcome.answer, outcome.sources
             coverage_unit = (
                 str(data.get("coverage_unit") or "")
                 if isinstance(data, dict) and data.get("coverage_unit") is not None
@@ -3753,30 +3965,12 @@ def query(
                 if isinstance(data, dict) and data.get("retrieval_mode") is not None
                 else None
             )
-            summary_diagnostics_query = (
-                data.get("summary_diagnostics")
-                if isinstance(data, dict) and isinstance(data.get("summary_diagnostics"), dict)
-                else None
-            )
-            # `retrieval_mode` here is the session-routing mode
-            # ("session"/"stateless"), not the retrieval tool, so it is not
-            # forwarded as `tool_used`. The orchestrator path populates
-            # `tool_used` directly on the RetrievalResult instead.
-            validation = _turn_validation(
-                data if isinstance(data, dict) else {},
-                question=payload.question,
-                answer=answer,
-                sources=sources,
-                previous_user_input=previous_user_input,
-                summary_diagnostics=summary_diagnostics_query,
-                retrieval_query=retrieval_query_value,
-            )
             _record_chat_turn(op, answer=answer, sources=sources, session_id=session_id)
         return {
             "answer": answer,
             "sources": sources,
             "session_id": session_id,
-            "retrieval_query": retrieval_query_value,
+            "retrieval_query": outcome.retrieval_query,
             "coverage_unit": coverage_unit,
             "retrieval_mode": retrieval_mode,
             "scoped_chunk_count": (
@@ -3792,7 +3986,7 @@ def query(
             "answer_mode": data.get("answer_mode") if isinstance(data, dict) else None,
             "agent": data.get("agent") if isinstance(data, dict) else None,
             "analyses": _served_analyses(data, payload.collection),
-            **validation,
+            **outcome.validation,
         }
     except HTTPException:
         raise
@@ -3808,6 +4002,7 @@ async def stream_query(
     payload: QueryIn,
     request: Request,
     op: Operation = Depends(audited("query", "chat.query", also=_CHAT_ALSO)),  # noqa: B008 — FastAPI dependency marker
+    jobs: IngestJobManager = Depends(get_job_manager),  # noqa: B008 — FastAPI dependency marker
 ) -> StreamingResponse:
     """Handle a streaming query request.
 
@@ -3821,12 +4016,15 @@ async def stream_query(
         request (Request): The incoming request used to resolve the calling principal
             for session-backed chats.
         op (Operation): The audited ``query`` operation.
+        jobs (IngestJobManager): The job registry, asked whether a question
+            list is filling the session.
 
     Returns:
         StreamingResponse: A streaming response that yields SSE events during the query.
 
     Raises:
-        HTTPException: If an error occurs while processing the streaming query.
+        HTTPException: If an error occurs while processing the streaming query;
+            409 while a question list is filling the session.
     """
     op.container = (payload.collection or "").strip() or None
     op.criteria.update(_chat_criteria(payload))
@@ -3852,6 +4050,7 @@ async def stream_query(
                     status_code=409,
                     detail="Session is pinned to a different collection.",
                 )
+        _refuse_while_question_run(jobs, payload, session_owner)
 
     # Same reasoning as the pin check above: an unaffordable scope must be a
     # clean 422 before the SSE body opens, not an in-stream error.
@@ -7556,6 +7755,241 @@ def _run_topics_job(state: IngestJobState, push: PushEvent) -> dict[str, Any]:
     }
 
 
+#: Consecutive failed questions after which a run stops: a dead model would fail every one.
+QUESTION_RUN_FAILURE_LIMIT = 3
+
+
+class QuestionRunStopped(JobCancelled):
+    """A question-list run's chat is gone (deleted, by retention or with its collection), so it stops."""
+
+
+class QuestionRunAborted(RuntimeError):
+    """A question-list run stopped after :data:`QUESTION_RUN_FAILURE_LIMIT` failed questions in a row."""
+
+
+def _questions_progress(done: int, total: int, answered: int, failed: Sequence[int]) -> dict[str, Any]:
+    """Build one progress frame of a question-list run: counts and question numbers, never text.
+
+    Args:
+        done (int): Questions finished, answered or failed.
+        total (int): Questions in the run.
+        answered (int): Questions answered.
+        failed (Sequence[int]): The 1-based numbers of the questions that failed.
+
+    Returns:
+        dict[str, Any]: The frame's payload.
+    """
+    return {
+        "message": f"Question {done} of {total}",
+        "done": done,
+        "total": total,
+        "answered": answered,
+        "failed": list(failed),
+    }
+
+
+def _open_run_session(session_id: str, owner: str, physical: str) -> None:
+    """Create the session a question-list run fills, pinned to its collection.
+
+    Args:
+        session_id (str): The new session's id.
+        owner (str): Its owner.
+        physical (str): The collection it is pinned to.
+    """
+    with rag.collection_scope(physical):
+        rag.ensure_session_manager().start_session(session_id, owner=owner)
+
+
+def _drop_empty_run_session(session_id: str, owner: str) -> None:
+    """Delete a run's session if no question reached it, so a run that answered none leaves no empty chat.
+
+    Args:
+        session_id (str): The run's session.
+        owner (str): Its owner.
+    """
+    try:
+        rag.ensure_session_manager().delete_if_empty(session_id, owner)
+    except Exception:
+        logger.exception("Could not remove the empty session of a question run | session_id={}", session_id)
+
+
+def _run_session_alive(state: IngestJobState) -> bool:
+    """Whether a run's session still exists, pinned to the run's collection, outside a purge.
+
+    Args:
+        state (IngestJobState): The run.
+
+    Returns:
+        bool: ``False`` once the session or its collection is gone or going.
+    """
+    if _is_purging(state.physical):
+        return False
+    pinned = rag.ensure_session_manager().get_session_collection(str(state.target), state.owner)
+    return pinned == state.physical
+
+
+def _store_turn_validation(session_id: str, data: Any, validation: Mapping[str, bool | str | None]) -> None:
+    """Store a turn's validation on its row, as ``/stream_query`` does, since its answer is only read back.
+
+    Args:
+        session_id (str): The session.
+        data (Any): The turn's payload, ``turn_idx`` in it.
+        validation (Mapping[str, bool | str | None]): The ``validation_*`` fields.
+    """
+    turn_idx = data.get("turn_idx") if isinstance(data, dict) else None
+    if not isinstance(turn_idx, int):
+        return
+    try:
+        rag.ensure_session_manager().update_turn_validation(
+            session_id=session_id,
+            turn_idx=turn_idx,
+            validation_checked=cast("bool | None", validation.get("validation_checked")),
+            validation_mismatch=cast("bool | None", validation.get("validation_mismatch")),
+            validation_reason=cast("str | None", validation.get("validation_reason")),
+        )
+    except Exception:
+        logger.exception("Failed to persist validation | session_id={} turn_idx={}", session_id, turn_idx)
+
+
+def _answer_listed_question(state: IngestJobState, run: QuestionRun, number: int, question: str) -> None:
+    """Answer one question of a run and store it in the run's session, as a typed turn is stored.
+
+    Audited like a typed turn: one ``query`` event naming the sources, its ``disclose`` and
+    ``ai_call`` children, with the job id and the question's number beside the question's
+    hash. The question is answered independently of the ones before it.
+
+    Args:
+        state (IngestJobState): The run.
+        run (QuestionRun): Its frozen settings.
+        number (int): The question's 1-based number.
+        question (str): The question.
+
+    Raises:
+        SessionGoneError: When the session was deleted while the question was answered.
+    """
+    session_id = str(state.target)
+    query = run.query(question, session_id=session_id, collection=state.logical_name)
+    op = _job_operation(
+        state,
+        "query",
+        "chat.query",
+        criteria={**_chat_criteria(query), "question_index": number, "independent": True},
+    )
+    metadata_filters = build_metadata_filters(query.metadata_filters)
+    vector_store_kwargs: dict[str, Any] = {}
+    qdrant_filter = build_qdrant_filter(query.metadata_filters)
+    if qdrant_filter is not None:
+        vector_store_kwargs["qdrant_filters"] = qdrant_filter
+    try:
+        with audit.forwarding_of(op.context), audit.disclosing(op):
+            with rag.collection_scope(state.physical), rag.reasoning_scope(query.reasoning):
+                _ensure_query_engine()
+                data, _ = _session_turn(
+                    query,
+                    session_id=session_id,
+                    owner=state.owner,
+                    metadata_filters=metadata_filters,
+                    vector_store_kwargs=vector_store_kwargs,
+                    scoped_node_ids=None,
+                    independent=True,
+                )
+                if _refused_tools(data):
+                    _confirm_tools_rejection()
+            outcome = _finish_turn(data, question=question, previous_user_input=None)
+            _store_turn_validation(session_id, data, outcome.validation)
+            _record_chat_turn(op, answer=outcome.answer, sources=outcome.sources, session_id=session_id)
+    except BaseException as exc:
+        audit.settle_quietly(op, criteria={"session_gone": True} if isinstance(exc, SessionGoneError) else None)
+        raise
+
+
+def _run_questions_job(state: IngestJobState, push: PushEvent) -> dict[str, Any]:
+    """Answer a question list one question after another, into the session its route created.
+
+    Each question is answered as an independent turn (see :func:`_answer_listed_question`).
+    A failed question is skipped and its number reported; after
+    :data:`QUESTION_RUN_FAILURE_LIMIT` in a row the run stops, since a dead model would fail
+    every one. Before each question the run checks its session is still there: one deleted
+    meanwhile ends the run as cancelled, with a coded warning, and is never created again.
+    Progress frames carry counts and question numbers alone. The questions are dropped from
+    the job when it ends, and a session no answer reached is removed.
+
+    Args:
+        state (IngestJobState): The run; ``target`` is its session, ``payload`` its :class:`QuestionRun`.
+        push (PushEvent): Thread-safe event publisher; every push is a cancel checkpoint.
+
+    Returns:
+        dict[str, Any]: ``{"empty", "resolution", "artifact"}``; the artifact names the session
+            and counts what was answered and which question numbers failed.
+
+    Raises:
+        QuestionRunStopped: When the session is gone.
+        QuestionRunAborted: After too many failed questions in a row.
+    """
+    run = cast(QuestionRun, state.payload)
+    session_id = str(state.target)
+    total = len(run.questions)
+    answered = 0
+    failed: list[int] = []
+    consecutive = 0
+    run_op = _job_operation(state, "query", "chat.questions", criteria={"session_id": session_id, **run.criteria()})
+    try:
+        for number, question in enumerate(run.questions, start=1):
+            # Where a stop lands, and the count a reattaching tab replays.
+            push("questions_progress", _questions_progress(number - 1, total, answered, failed))
+            if not _run_session_alive(state):
+                raise QuestionRunStopped(state.job_id)
+            try:
+                _answer_listed_question(state, run, number, question)
+            except (JobCancelled, *audit.AUDIT_FAILURES):
+                raise
+            except SessionGoneError as exc:
+                raise QuestionRunStopped(state.job_id) from exc
+            except Exception:
+                # The number alone: the question and the endpoint's words stay out of the log.
+                logger.exception("Question {}/{} of a question run failed | job_id={}", number, total, state.job_id)
+                failed.append(number)
+                consecutive += 1
+                if consecutive >= QUESTION_RUN_FAILURE_LIMIT:
+                    push(
+                        "warning",
+                        {
+                            "code": "questions_aborted",
+                            "message": "Several questions in a row failed, so the run stopped.",
+                            "failed": list(failed),
+                        },
+                    )
+                    raise QuestionRunAborted(state.job_id) from None
+                continue
+            answered += 1
+            consecutive = 0
+        push("questions_progress", _questions_progress(total, total, answered, failed))
+    except QuestionRunStopped:
+        audit.settle_quietly(run_op, criteria={"session_gone": True, "answered": answered, "failed": len(failed)})
+        push("warning", {"code": "session_gone", "message": "The chat was deleted, so the run stopped."})
+        raise
+    except QuestionRunAborted:
+        audit.settle_quietly(run_op, criteria={"aborted": True, "answered": answered, "failed": len(failed)})
+        raise
+    except BaseException as exc:
+        audit.settle_quietly(
+            run_op, criteria={**(_job_error_criteria(exc) or {}), "answered": answered, "failed": len(failed)}
+        )
+        raise
+    finally:
+        state.payload = None
+        _drop_empty_run_session(session_id, state.owner)
+    run_op.record(
+        target=session_target([{"id": session_id}]),
+        criteria={"answered": answered, "failed": len(failed)},
+    )
+    return {
+        "empty": answered == 0,
+        "resolution": None,
+        "artifact": {"session_id": session_id, "questions": total, "answered": answered, "failed": failed},
+    }
+
+
 def _run_job(state: IngestJobState, push: PushEvent) -> dict[str, Any]:
     """Run a job with the cache scope of the user who started it.
 
@@ -7593,6 +8027,8 @@ def _dispatch_job(state: IngestJobState, push: PushEvent) -> dict[str, Any]:
         return _run_report_pdf_job(state, push)
     if state.kind == "topics":
         return _run_topics_job(state, push)
+    if state.kind == "questions":
+        return _run_questions_job(state, push)
     try:
         return _run_ingest_job(state, push)
     finally:
@@ -7605,20 +8041,6 @@ def _dispatch_job(state: IngestJobState, push: PushEvent) -> dict[str, Any]:
 
 
 job_manager = IngestJobManager(runner=_run_job)
-
-
-def get_job_manager() -> IngestJobManager:
-    """Return the ingest job manager the request handlers should use.
-
-    The application's own manager is a module-level instance built once at
-    import. Routing every handler through this dependency lets a test override
-    it with ``app.dependency_overrides`` and supply a manager of its own,
-    instead of mutating the shared instance's private state between tests.
-
-    Returns:
-        IngestJobManager: The manager backing the ``/ingest/jobs*`` endpoints.
-    """
-    return job_manager
 
 
 def _cached_summary_payload(physical: str) -> dict[str, Any] | None:
@@ -8280,6 +8702,82 @@ async def create_topics(
     return JSONResponse({"job_id": state.job_id}, status_code=202)
 
 
+@app.post("/sessions/question-runs", response_model=None, tags=["Sessions"])
+async def create_question_run(
+    request: Request,
+    payload: QuestionRunIn,
+    principal: Principal = Depends(resolve_principal),  # noqa: B008 - FastAPI dependency marker
+    jobs: IngestJobManager = Depends(get_job_manager),  # noqa: B008 - FastAPI dependency marker
+) -> Response:
+    """Queue a question-list run: every line of a text file answered as a turn of one new chat.
+
+    The server splits the text (:func:`~docint.utils.question_list.parse_question_lines`) and
+    holds it to ``QUESTION_LIST_MAX_QUESTIONS`` and ``QUESTION_LIST_MAX_CHARS``, refusing a
+    list over either rather than cutting it. The chat is created here, so the client can open
+    it at once; the run fills it as each answer is stored. Progress arrives on
+    ``GET /ingest/jobs/events`` as ``questions_started``/``questions_progress``/
+    ``questions_completed``, the job's ``target`` naming the chat.
+
+    Args:
+        request (Request): The incoming request, for the audit gate. Each question records
+            its ``query`` event with this request's context.
+        payload (QuestionRunIn): The file's text and the run's settings.
+        principal (Principal): The resolved request principal.
+        jobs (IngestJobManager): The shared job registry.
+
+    Returns:
+        Response: 202 ``{"job_id", "session_id", "questions"}``.
+
+    Raises:
+        HTTPException: 404 when the collection is not owned; 422 with ``code`` ``empty``,
+            ``too_many`` or ``too_long`` (and the ``limit``, and the first long question's
+            ``index``); 409 with the in-flight ``job_id`` and ``session_id`` when a list is
+            already running in this collection.
+    """
+    # Before the ownership gate, as on every audited route.
+    op = audit.begin(request, principal, "query", "chat.questions", also=_CHAT_ALSO)
+    physical = _require_owned_collection(payload.collection, principal)
+    questions = parse_question_lines(payload.text)
+    refusal = check_question_list(
+        questions, max_questions=QUESTION_LIST.max_questions, max_chars=QUESTION_LIST.max_chars
+    )
+    if refusal is not None:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": refusal.code, "limit": refusal.limit, "index": refusal.index},
+        )
+    owner = principal.effective_owner
+    session_id = str(uuid.uuid4())
+    await to_thread.run_sync(_open_run_session, session_id, owner, physical)
+    state, created = await jobs.create_if_idle(
+        owner=owner,
+        logical_name=payload.collection,
+        physical=physical,
+        kind="questions",
+        target=session_id,
+        payload=QuestionRun(
+            questions=tuple(questions),
+            metadata_filters=tuple(payload.metadata_filters),
+            retrieval_target=payload.retrieval_target,
+            reasoning=payload.reasoning,
+        ),
+        audit=op.context,
+    )
+    if not created:
+        await to_thread.run_sync(_drop_empty_run_session, session_id, owner)
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "message": "A question list is already running in this collection.",
+                "job_id": state.job_id,
+                "session_id": state.target,
+            },
+        )
+    return JSONResponse(
+        {"job_id": state.job_id, "session_id": session_id, "questions": len(questions)}, status_code=202
+    )
+
+
 @app.get("/collections/{name}/topics", response_model=None, tags=["Query"])
 def get_topics(
     name: str,
@@ -8888,7 +9386,8 @@ async def cancel_ingest_job(
     cancelled = await jobs.request_cancel(job_id, principal.effective_owner)
     if cancelled is None:
         raise HTTPException(status_code=409, detail="Job has already finished")
-    dropped = get_preprocess_pool().cancel_collection(cancelled.physical)
+    # Upload-time preprocessing belongs to an ingest; another kind's stop must not take it.
+    dropped = get_preprocess_pool().cancel_collection(cancelled.physical) if cancelled.kind == "ingest" else 0
     logger.info(
         "{} job cancel requested | job_id={} collection={!r} preprocess_dropped={}",
         cancelled.kind.capitalize(),

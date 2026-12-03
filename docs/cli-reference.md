@@ -242,40 +242,39 @@ store does apply any pending schema migration, as every docint process does.
 ## `query` — batch chat, summaries, exports
 
 Source: `docint/cli/query.py`. The parser (`build_parser()` at
-`query.py:42`) accepts:
+`query.py:57`) accepts:
 
 | Flag | Description |
 |---|---|
 | `-c NAME`, `--collection NAME` | Use NAME as the collection instead of prompting. |
-| `-q [PATH]`, `--query [PATH]` | Run queries from PATH (JSON, JSONL, or one-query-per-line text). When passed without PATH, the default `QUERIES_PATH` file is used. If no file exists, chat queries are skipped. |
+| `-q [PATH]`, `--query [PATH]` | Run queries from PATH, a text file with one question per line. When passed without PATH, the default `QUERIES_PATH` file is used. If no file exists, chat queries are skipped. |
 | `-s`, `--summary` | Generate a collection summary via the same flow used by the `/summarize` endpoint. |
 | `-e`, `--entities` | Export the top 50 entities and their mention counts as a text file. |
 | `-h8`, `--hate-speech` | Export flagged hate-speech findings in the same format the frontend uses. |
 | `-a`, `--all` | Run chat, summary, entities, and hate-speech exports in one command. |
 
-### Query file formats
+### Query file format
 
-`load_queries()` accepts any of:
+`load_queries()` reads plain UTF-8 text, one question per line, split by
+`docint/utils/question_list.py` — the rule the SPA's question lists use too
+([api-reference.md](api-reference.md#post-sessionsquestion-runs)), so a file
+asks the same questions either way: a byte-order mark is dropped, lines are
+stripped, blank lines are skipped, and nothing else is interpreted (a line
+opening with `#` is a question). JSON and JSONL files are read by
+`query-eval` only.
 
-- **`.json`** — a top-level list of strings or dicts:
-
-  ```json
-  [
-    "What is this document about?",
-    {"query": "Who authored it?", "expected_filenames": ["paper.pdf"]}
-  ]
-  ```
-
-- **`.jsonl`** — one object (or string) per line.
-- **plain text** — one query per non-empty line.
+Each question is answered on its own, without the ones before it, and written
+to a file of its own; nothing is stored as a chat. A question list run from
+the SPA answers the same way but stores its answers as a chat.
 
 ### Output
 
 Results are written to `RESULTS_PATH` (default `~/docint/results`) via
 the internal `_store_output()` / `_store_text_output()` /
-`_store_csv_output()` helpers (`query.py:169`, `195`, `209`). Chat results
-are serialised as JSON, summary/export results as text or CSV as
-appropriate.
+`_store_csv_output()` helpers (`query.py:186`, `212`, `226`). Each chat
+answer is a text file (`<timestamp>_<n>_result.txt`: the question, the
+answer, its validation and its sources); summary/export results are text or
+CSV as appropriate.
 
 ### Collection exports without an HTTP connection
 

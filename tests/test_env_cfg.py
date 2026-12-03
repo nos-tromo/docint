@@ -929,3 +929,44 @@ def test_load_quantization_env_falls_back_on_junk(monkeypatch: pytest.MonkeyPatc
     cfg = load_quantization_env()
     assert cfg.mode == "turbo"
     assert cfg.bits == "bits4"
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [(None, 2), ("4", 4), ("0", 1), ("many", 2)],
+    ids=["default", "set", "clamped", "unparseable"],
+)
+def test_load_questions_concurrency(monkeypatch: pytest.MonkeyPatch, raw: str | None, expected: int) -> None:
+    """Question-list runs default to two at once, clamp below one and ignore garbage.
+
+    Args:
+        monkeypatch: Fixture to override environment variables.
+        raw: The variable's value, ``None`` for unset.
+        expected: The concurrency read.
+    """
+    if raw is None:
+        monkeypatch.delenv("DOCINT_QUESTIONS_CONCURRENCY", raising=False)
+    else:
+        monkeypatch.setenv("DOCINT_QUESTIONS_CONCURRENCY", raw)
+    from docint.utils.env_cfg import load_questions_concurrency
+
+    assert load_questions_concurrency() == expected
+
+
+def test_load_question_list_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The list limits default to 100 questions of 2000 characters, are read from the env, and stay at least 1.
+
+    Args:
+        monkeypatch: Fixture to override environment variables.
+    """
+    from docint.utils.env_cfg import load_question_list_env
+
+    monkeypatch.delenv("QUESTION_LIST_MAX_QUESTIONS", raising=False)
+    monkeypatch.delenv("QUESTION_LIST_MAX_CHARS", raising=False)
+    defaults = load_question_list_env()
+    monkeypatch.setenv("QUESTION_LIST_MAX_QUESTIONS", "25")
+    monkeypatch.setenv("QUESTION_LIST_MAX_CHARS", "-3")
+    configured = load_question_list_env()
+
+    assert (defaults.max_questions, defaults.max_chars) == (100, 2000)
+    assert (configured.max_questions, configured.max_chars) == (25, 1)

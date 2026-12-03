@@ -101,6 +101,7 @@ instead of the frame carrying the result; a queued job is marked failed
 | `DELETE` | `/sessions/{session_id}/scope` | `Sessions` | Return the session to normal retrieval. |
 | `GET`  | `/sessions/{session_id}/topic` | `Sessions` | Return the topic the session was opened with, or `null`. |
 | `DELETE` | `/sessions/{session_id}/topic` | `Sessions` | Remove the session's topic; the session stays. |
+| `POST` | `/sessions/question-runs` | `Sessions` | Queue a question list: every line of a text file asked as a turn of one new chat. |
 | `POST` | `/reports` | `Reports` | Create an empty report owned by the caller. |
 | `GET`  | `/reports` | `Reports` | List the caller's reports in one collection. |
 | `GET`  | `/reports/unassigned` | `Reports` | List the caller's reports that belong to no collection. |
@@ -142,12 +143,14 @@ instead of the frame carrying the result; a queued job is marked failed
 ### `GET /config`
 
 Deploy-time frontend configuration for the SPA, read once on load and served
-without a principal. Returns ten fields (`FrontendConfigOut`):
+without a principal. Returns twelve fields (`FrontendConfigOut`):
 `graph_top_k`, `graph_max_top_k`, `collection_timeout`, `max_upload_bytes`,
-`report_batch_max_items`, `language`, `document_retention_days`,
+`report_batch_max_items`, `question_list_max_questions`,
+`question_list_max_chars`, `language`, `document_retention_days`,
 `retention_notice_days`, `topics_enabled` and `require_purpose`. They come from
 `NER_GRAPH_TOP_K`, `NER_GRAPH_MAX_TOP_K`, `FRONTEND_COLLECTION_TIMEOUT`,
-`DOCINT_CLIENT_MAX_BODY_SIZE`, `REPORT_BATCH_MAX_ITEMS`, `RESPONSE_LANGUAGE`,
+`DOCINT_CLIENT_MAX_BODY_SIZE`, `REPORT_BATCH_MAX_ITEMS`,
+`QUESTION_LIST_MAX_QUESTIONS`, `QUESTION_LIST_MAX_CHARS`, `RESPONSE_LANGUAGE`,
 `DOCUMENT_RETENTION_DAYS`, `RETENTION_NOTICE_DAYS`, `TOPICS_ENABLED` and
 `AUDIT_REQUIRE_PURPOSE` respectively (see
 [configuration.md](configuration.md#frontend--frontendconfig)).
@@ -382,6 +385,13 @@ carries
 full, each with its stored `id`: `title`, `question`, `code`, `stdout`,
 `tables`, `charts` (PNG data URIs) and `provenance`. It is empty when the turn
 kept none, as every stateless turn does.
+
+A session turn is refused with `409` when its session is pinned to another
+collection, and while a question list is filling it
+(`detail: {"message", "code": "question_run_active"}`, see
+[`POST /sessions/question-runs`](#post-sessionsquestion-runs)): both would
+append turns at once. `/stream_query` refuses the same way, before its stream
+opens.
 
 ### `POST /stream_query`
 
@@ -1243,7 +1253,72 @@ another principal collapses to 404 — indistinguishable from "no sources".
 
 ### `DELETE /sessions/{session_id}`
 
-Deletes the session and its turns/citations.
+Deletes the session and its turns/citations. A question list filling it stops
+at its next question and never writes the session back.
+
+### `POST /sessions/question-runs`
+
+Queues a question list: every non-blank line of a text file is asked as a turn
+of one new chat, one after another, as the `query` CLI asks a file's questions.
+Request (`QuestionRunIn`):
+
+```json
+{
+  "collection": "mydocs",
+  "text": "Who signed the minutes?\nWhen was the pier closed?\n",
+  "metadata_filters": [],
+  "retrieval_target": "all",
+  "reasoning": false
+}
+```
+
+- `text` — the file's contents. The server splits it
+  (`docint/utils/question_list.py`, the rule the CLI uses too): a byte-order
+  mark is dropped, every line is stripped, blank lines are skipped, and nothing
+  else is interpreted, so a line opening with `#` is a question.
+- `metadata_filters`, `retrieval_target`, `reasoning` — as on `POST /query`,
+  applied to every question and frozen when the run is queued.
+
+Returns `202 {"job_id", "session_id", "questions"}`. The chat is created at
+once, pinned to the collection, so a client can open it before the first answer;
+until then it holds no turns and its history answers `404`. The run is a
+`kind="questions"` job on the shared stream
+([`GET /ingest/jobs/events`](#get-ingestjobsevents)), its `target` the chat:
+
+- `questions_started` — `collection`, `target`.
+- `questions_progress` — before each question and once at the end: `done`,
+  `total`, `answered` and `failed`, the 1-based numbers of the questions not
+  answered. Counts and numbers only: no question reaches a frame, a snapshot or
+  a log line.
+- `warning` — `code: "session_gone"` when the chat was deleted mid-run;
+  `code: "questions_aborted"`, with `failed`, when three questions in a row
+  failed.
+- `questions_completed` — `artifact` is
+  `{"session_id", "questions", "answered", "failed"}`.
+- `questions_cancelled` — after `POST /ingest/jobs/{job_id}/cancel`, which
+  lands after the question in flight (its answer stays), or once the chat is
+  gone. After `questions_aborted` the run ends with `error`
+  (`questions_failed`).
+
+Each question is answered as a session turn that reads nothing of the turns
+before it (see
+[Questions of a list](retrieval-and-agents.md#questions-of-a-list)) and is
+stored like a typed one, its validation included, so the chat reads as an
+ordinary one and a turn typed afterwards follows it as usual. A question that
+fails is skipped and leaves no turn; only its number in `failed` says so. A run
+that answered nothing removes its chat. Questions run one after another; up to
+`DOCINT_QUESTIONS_CONCURRENCY` runs (default 2) run at once across all users,
+and one per collection and user.
+
+Errors: `404` for a collection the caller does not own; `422` with
+`detail: {"code", "limit", "index"}` — `empty`, `too_many` (more than
+`QUESTION_LIST_MAX_QUESTIONS`, default 100) or `too_long` (a question longer
+than `QUESTION_LIST_MAX_CHARS`, default 2000; `index` names the first) — a list
+over a limit is refused whole, never cut; `409` with
+`detail: {"message", "job_id", "session_id"}` while a list already runs in the
+collection; `428` without a stated purpose where `AUDIT_REQUIRE_PURPOSE` covers
+`query`. Jobs do not survive a backend restart: a run ended that way leaves the
+questions answered so far in its chat.
 
 ### `PUT /sessions/{session_id}/scope`
 

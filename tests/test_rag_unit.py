@@ -1406,13 +1406,20 @@ def test_session_manager_chat_lazy_inits_query_engine(monkeypatch: pytest.Monkey
     # Patch start_session so the test focuses purely on whether chat()
     # itself accepts query_engine=None, not on start_session's own row
     # bootstrap (covered by the dedicated regression above).
-    def _fake_start_session(self: SessionManager, requested_id: str | None = None, owner: str | None = None) -> str:
+    def _fake_start_session(
+        self: SessionManager,
+        requested_id: str | None = None,
+        owner: str | None = None,
+        *,
+        require_existing: bool = False,
+    ) -> str:
         """Bypass the full session bootstrap to isolate the chat() lazy-init path.
 
         Args:
             self: The SessionManager instance.
             requested_id: Optional explicit session ID.
             owner: Accepted for parity with the real signature; ignored here.
+            require_existing: Accepted for parity with the real signature; ignored here.
 
         Returns:
             The resolved session ID.
