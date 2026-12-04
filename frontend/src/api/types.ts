@@ -784,6 +784,10 @@ export interface IngestEvent {
     | 'topics_progress'
     | 'topics_completed'
     | 'topics_cancelled'
+    | 'questions_started'
+    | 'questions_progress'
+    | 'questions_completed'
+    | 'questions_cancelled'
   data: Record<string, unknown>
   /**
    * Client-side wall-clock time (ms since epoch) at which this event was
@@ -854,7 +858,7 @@ export interface IngestJobSnapshot {
   empty: boolean
   resolution: Record<string, number> | null
   /** Which job kind this is; drives the event names its frames carry. */
-  kind?: 'ingest' | 'summary' | 'extract' | 'report_pdf' | 'topics'
+  kind?: 'ingest' | 'summary' | 'extract' | 'report_pdf' | 'topics' | 'questions'
   /**
    * The one source an extract job covers, or null for a whole collection. A
    * report-PDF job carries its report's id here, as a string.
@@ -898,6 +902,13 @@ export interface AppConfig {
    * fallback rather than breaking.
    */
   report_batch_max_items?: number
+  /**
+   * The most questions one question-list run may hold (`QUESTION_LIST_MAX_QUESTIONS`).
+   * Optional: a backend predating question lists leaves the client on its shipped fallback.
+   */
+  question_list_max_questions?: number
+  /** The most characters one question of a list may hold (`QUESTION_LIST_MAX_CHARS`). */
+  question_list_max_chars?: number
   /** Active UI/response locale, driven by `RESPONSE_LANGUAGE` on the backend. */
   language: 'en' | 'de'
   /**
