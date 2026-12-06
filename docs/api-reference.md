@@ -1250,6 +1250,8 @@ Citations are resolved to files by `file_hash` through the same lookup chain
 as `/sources/preview` and deduplicated by hash. A source whose file cannot
 be found is skipped rather than failing the download. A session owned by
 another principal collapses to 404 — indistinguishable from "no sources".
+Each entry is named after the citation's file name, keeping a folder upload's
+relative path but never a leading `/` or a `..` segment.
 
 ### `DELETE /sessions/{session_id}`
 
@@ -1616,6 +1618,14 @@ Returns when the run completes; follow progress via logs.
 Returns a preview (or download) of a source file staged under
 `QDRANT_SRC_DIR`. Takes query parameters for the source identifier /
 path. Used by the UI Inspector page to render citations.
+
+The path is read from the stored point, but a file is served only from the
+collection's own folder, `QDRANT_SRC_DIR/<collection>/`, compared as real
+paths (no `..`, no symlink out), or as a figure the PDF pipeline extracted
+under `PIPELINE_ARTIFACTS_DIR/<document hash>/images/`. Any other path
+answers `404`; a stored path that names an existing file elsewhere is also
+logged as a warning. The shared `DATA_PATH` is
+not searched: ingestion copies a batch into the collection's folder first.
 
 ### `GET /sources/thumbnail`
 

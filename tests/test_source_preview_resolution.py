@@ -19,7 +19,8 @@ def test_a_companion_hash_resolves_to_the_file_it_was_read_from(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """The companion is consulted once the main collection turns up nothing."""
-    clip = tmp_path / "clip.mp4"
+    clip = tmp_path / "sources" / "uabc__docs" / "clip.mp4"
+    clip.parent.mkdir(parents=True)
     clip.write_bytes(b"\x00")
     scrolled: list[str] = []
 
@@ -33,8 +34,7 @@ def test_a_companion_hash_resolves_to_the_file_it_was_read_from(
         return [], None
 
     monkeypatch.setattr(api_module, "rag", SimpleNamespace(qdrant_client=SimpleNamespace(scroll=scroll)))
-    monkeypatch.setattr(api_module, "_resolve_data_dir", lambda: tmp_path / "none")
-    monkeypatch.setattr(api_module, "_resolve_qdrant_src_dir", lambda: tmp_path / "none")
+    monkeypatch.setattr(api_module, "_resolve_qdrant_src_dir", lambda: tmp_path / "sources")
 
     assert api_module._resolve_source_file_path("uabc__docs", "clip-h") == clip
     assert scrolled == ["uabc__docs", "uabc__docs", "uabc__docs_images"]

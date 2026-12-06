@@ -147,15 +147,18 @@ def test_a_stored_thumbnail_is_never_served_as_anything_but_an_image(qdrant: Qdr
 
 
 def test_an_image_stored_before_thumbnails_existed_falls_back_to_its_own_file(
-    qdrant: QdrantClient, tmp_path: Path
+    qdrant: QdrantClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A point written before thumbnails were stored is shown from the image file it was read from.
 
     Args:
         qdrant (QdrantClient): The wired in-memory store.
         tmp_path (Path): Pytest temp directory.
+        monkeypatch (pytest.MonkeyPatch): The monkeypatch fixture.
     """
-    poster = tmp_path / "poster.png"
+    monkeypatch.setattr(api_module, "_resolve_qdrant_src_dir", lambda: tmp_path / "sources")
+    poster = tmp_path / "sources" / "docs" / "poster.png"
+    poster.parent.mkdir(parents=True)
     poster.write_bytes(_PNG)
     _store(
         qdrant,

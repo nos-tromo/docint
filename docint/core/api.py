@@ -1263,6 +1263,68 @@ def _resolve_qdrant_src_dir() -> Path:
     return path_config.qdrant_sources
 
 
+def _resolve_artifacts_dir() -> Path:
+    """Return the configured pipeline artifacts directory.
+
+    Returns:
+        Path: ``PIPELINE_ARTIFACTS_DIR``.
+    """
+    return load_path_env().artifacts
+
+
+def _source_inside(path: Path, folder: Path) -> Path | None:
+    """Return where *path* really is, when that is a regular file inside *folder*.
+
+    Both sides are compared as real paths, so neither ``..`` nor a symlink can
+    carry a lookup out of the folder; the real path is the one served.
+
+    Args:
+        path (Path): A candidate source file.
+        folder (Path): The folder it must lie in.
+
+    Returns:
+        Path | None: The file's real path, or ``None`` when it is elsewhere or no file.
+    """
+    real = Path(os.path.realpath(path))
+    if not real.is_relative_to(os.path.realpath(folder)) or not real.is_file():
+        return None
+    return real
+
+
+def _extracted_figure(path: Path) -> Path | None:
+    """Return where *path* really is, when it is a figure the PDF pipeline extracted.
+
+    An image point stored before thumbnails existed names its figure under
+    ``PIPELINE_ARTIFACTS_DIR/<document hash>/images/``; nothing else in that
+    tree is a source.
+
+    Args:
+        path (Path): A candidate source file.
+
+    Returns:
+        Path | None: The figure's real path, or ``None`` for anything else.
+    """
+    real = Path(os.path.realpath(path))
+    artifacts = Path(os.path.realpath(_resolve_artifacts_dir()))
+    if real.parent.name != "images" or real.parent.parent.parent != artifacts or not real.is_file():
+        return None
+    return real
+
+
+def _relative_parts(raw: str) -> list[str]:
+    """Split a client- or payload-supplied name into path segments that cannot climb.
+
+    Backslashes count as separators; empty, ``.`` and ``..`` segments are dropped.
+
+    Args:
+        raw (str): The name, possibly a relative or absolute path.
+
+    Returns:
+        list[str]: The remaining segments, possibly none.
+    """
+    return [segment for segment in raw.replace("\\", "/").split("/") if segment not in ("", ".", "..")]
+
+
 def _safe_relative_dest(batch_dir: Path, raw_name: str) -> Path:
     """Resolve an uploaded file's relative path safely under ``batch_dir``.
 
@@ -1278,10 +1340,7 @@ def _safe_relative_dest(batch_dir: Path, raw_name: str) -> Path:
     Returns:
         Path: A path strictly inside ``batch_dir``.
     """
-    raw = (raw_name or "upload").replace("\\", "/")
-    parts = [segment for segment in raw.split("/") if segment not in ("", ".", "..")]
-    if not parts:
-        parts = ["upload"]
+    parts = _relative_parts(raw_name or "upload") or ["upload"]
     return batch_dir.joinpath(*parts)
 
 
@@ -1343,11 +1402,26 @@ def _resolve_source_file_path(
 
     Mirrors the lookup chain used by :func:`preview_source`: scroll Qdrant
     for a matching payload to recover the original ``file_path``, then fall
-    back to the data directory and the ``qdrant-sources`` mount under
-    ``<collection>/<filename>``. ``filename_hint`` lets callers (e.g. the
-    session ZIP endpoint) skip the Qdrant scroll when the citation row
-    already carries the filename.
+    back to ``<collection>/<filename>`` under the ``qdrant-sources`` mount.
+    ``filename_hint`` names the file when no payload does (e.g. the session
+    ZIP endpoint, whose citation row carries the filename).
+
+    A payload is written from what a reader parsed out of an uploaded file, so
+    the path it names is not trusted: a file is served only from the
+    collection's own folder under ``QDRANT_SRC_DIR``, or as a figure the PDF
+    pipeline extracted (:func:`_extracted_figure`). The shared ``DATA_PATH``
+    is not searched: ingestion copies a batch into the collection's folder.
+
+    Args:
+        collection (str): The physical collection, already owner-gated.
+        file_hash (str): The file's hash, or an image's ``image_id`` / clip's ``media_file_hash``.
+        filename_hint (str | None): The file's name, used when no payload names a path.
+
+    Returns:
+        Path | None: The file's real path, or ``None`` when nothing servable is found.
     """
+    if collection in ("", ".", "..") or Path(collection).name != collection:
+        return None
     file_path_str: str | None = None
     try:
         points, _ = rag.qdrant_client.scroll(
@@ -1404,6 +1478,10 @@ def _resolve_source_file_path(
     except Exception as exc:
         logger.warning("Failed to resolve source file for {}/{}: {}", collection, file_hash, exc)
 
+    try:
+        own_folder = _resolve_qdrant_src_dir() / collection
+    except Exception:
+        return None
     candidates: list[Path] = []
     filename: str | None
     if file_path_str:
@@ -1411,20 +1489,15 @@ def _resolve_source_file_path(
         filename = Path(file_path_str).name
     else:
         filename = filename_hint
-
     if filename:
-        try:
-            candidates.append(_resolve_data_dir() / filename)
-        except Exception:
-            pass
-        try:
-            candidates.append(_resolve_qdrant_src_dir() / collection / filename)
-        except Exception:
-            pass
+        candidates.append(own_folder / filename)
 
     for candidate in candidates:
-        if candidate.exists() and candidate.is_file():
-            return candidate
+        served = _source_inside(candidate, own_folder) or _extracted_figure(candidate)
+        if served is not None:
+            return served
+    if file_path_str and Path(file_path_str).is_file():
+        logger.warning("Refused a stored source path outside collection {!r} (file {!r}).", collection, file_hash)
     return None
 
 
@@ -5700,7 +5773,9 @@ def _collect_session_source_files(session_id: str, principal: str) -> list[tuple
             if path is None:
                 continue
 
-            arcname = filename or path.name
+            # A citation's name comes from the payload; it may keep a folder
+            # upload's relative path but never climb out of the archive.
+            arcname = "/".join(_relative_parts(filename)) or path.name
             base = arcname
             counter = 1
             while arcname in used_arcnames:

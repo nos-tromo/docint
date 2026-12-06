@@ -145,3 +145,36 @@ def test_table_reader_sanitizes_excel_time_column(tmp_path: Path, monkeypatch: p
     assert "08:30:00" in serialized
     assert docs[0].metadata["starts_at"] == "08:30:00"
     assert docs[1].metadata["starts_at"] == "14:15:00"
+
+
+def test_table_reader_keeps_the_keys_it_sets_over_same_named_columns(tmp_path: Path) -> None:
+    """A column named like a key the reader sets never replaces that key.
+
+    The file's own path, name and hash, and the row's ``source``/``table``
+    structure, are what preview, dedup and one-node-per-row parsing read
+    back; any other column is still stored as metadata.
+
+    Args:
+        tmp_path (Path): Temporary directory provided by pytest.
+    """
+    csv_path = tmp_path / "rows.csv"
+    csv_path.write_text(
+        "text,file_path,path,source_path,source_file,filename,file_hash,source,table,category\n"
+        "hello,/elsewhere/a,/elsewhere/b,/elsewhere/c,d.pdf,e.pdf,f00,web,flat,news\n",
+        encoding="utf-8",
+    )
+    extra_info = {"file_path": str(csv_path), "file_name": "rows.csv", "filename": "rows.csv", "file_hash": "h-real"}
+
+    docs = list(TableReader().iter_documents(csv_path, extra_info=extra_info))
+
+    assert len(docs) == 1
+    meta = docs[0].metadata
+    assert meta["file_path"] == str(csv_path)
+    assert meta["filename"] == "rows.csv"
+    assert meta["file_hash"] == "h-real"
+    assert meta["source"] == "table"
+    assert meta["table"]["row_index"] == 0
+    for key in ("path", "source_path", "source_file"):
+        assert key not in meta
+    assert meta["category"] == "news"
+    assert meta["table"]["columns"][1] == "file_path"
