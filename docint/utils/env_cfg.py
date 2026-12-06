@@ -1445,8 +1445,8 @@ def load_ner_client_env(
     The client POSTs to ``{api_base}/gliner`` with the GLiNER-native body
     shape ``{text, labels, threshold}``. The default ``api_base`` matches
     the LiteLLM router alias used by the full vllm-service stack; for the
-    ner-only deployment shape, override with
-    ``NER_API_BASE=http://gliner-ner:8000``.
+    gliner-only deployment shape, override with
+    ``NER_API_BASE=http://gliner-only:8000``.
 
     Args:
         default_api_base (str): Default base URL of the NER service.
@@ -1458,7 +1458,7 @@ def load_ner_client_env(
 
         - ``api_base``: Base URL; the client appends ``/gliner`` itself.
         - ``api_key``: Bearer token sent as ``Authorization: Bearer ...``
-          when set; omitted entirely when ``None``. The ner-only shape
+          when set; omitted entirely when ``None``. The gliner-only shape
           requires no auth (trust ``inference-net``); the full vllm-service
           shape requires the router's ``OPENAI_API_KEY`` master key —
           operators set ``NER_API_KEY=$OPENAI_API_KEY`` explicitly in that
@@ -1781,7 +1781,7 @@ def load_clip_client_env(
     at startup to probe the projection size. The default ``api_base``
     matches the LiteLLM router alias used by the full vllm-service
     stack; for the clip-only deployment shape, override with
-    ``CLIP_API_BASE=http://clip-embed:8000``.
+    ``CLIP_API_BASE=http://clip-only:8000``.
 
     Args:
         default_api_base: Fallback base URL when ``CLIP_API_BASE`` is

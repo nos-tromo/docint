@@ -10,8 +10,8 @@ exposes the endpoints as router pass-throughs:
 * ``http://vllm-router:4000/clip/dimension``
 
 The standalone ``clip-only`` deployment shape (CPU, pairs with the
-``ner-only`` and ``rerank-only`` profiles for non-CUDA dev hosts)
-exposes the same endpoints directly at ``http://clip-embed:8000/clip/*``
+``gliner-only`` and ``rerank-only`` profiles for non-CUDA dev hosts)
+exposes the same endpoints directly at ``http://clip-only:8000/clip/*``
 with no Bearer auth.
 
 The factory's return shape matches the

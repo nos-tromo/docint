@@ -2,8 +2,8 @@
 
 This replaces the in-process GLiNER runtime that docint previously shipped.
 Production deploys reach the service at ``http://vllm-router:4000/gliner``
-(LiteLLM pass-through, Bearer auth via ``NER_API_KEY``); the ner-only
-deployment shape reaches it at ``http://gliner-ner:8000/gliner`` (no auth,
+(LiteLLM pass-through, Bearer auth via ``NER_API_KEY``); the gliner-only
+deployment shape reaches it at ``http://gliner-only:8000/gliner`` (no auth,
 trust inference-net). The choice is operator-driven via env vars; this
 module is mode-agnostic.
 
