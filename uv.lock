@@ -407,7 +407,7 @@ wheels = [
 
 [[package]]
 name = "docint"
-version = "2.18.3"
+version = "2.18.4"
 source = { editable = "." }
 dependencies = [
     { name = "cryptography" },
