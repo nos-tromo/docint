@@ -47,7 +47,7 @@
 .env*
 .pre-commit-config.yaml
 AGENTS.md
-CLAUDE.md
+**/CLAUDE.md
 docker/
 Dockerfile*
 LICENSE
