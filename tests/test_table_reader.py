@@ -178,3 +178,26 @@ def test_table_reader_keeps_the_keys_it_sets_over_same_named_columns(tmp_path: P
         assert key not in meta
     assert meta["category"] == "news"
     assert meta["table"]["columns"][1] == "file_path"
+
+
+def test_table_reader_keeps_its_row_structure_and_pipeline_keys_over_same_named_columns(tmp_path: Path) -> None:
+    """``origin``, ``ft`` and any key the pipeline passes in keep their value over a same-named column.
+
+    Args:
+        tmp_path (Path): Temporary directory provided by pytest.
+    """
+    csv_path = tmp_path / "rows.csv"
+    csv_path.write_text(
+        "text,origin,ft,ingest_batch,category\nhello,col-origin,col-ft,col-batch,news\n",
+        encoding="utf-8",
+    )
+    extra_info = {"file_path": str(csv_path), "file_hash": "h-real", "ingest_batch": "batch-1"}
+
+    docs = list(TableReader().iter_documents(csv_path, extra_info=extra_info))
+
+    assert len(docs) == 1
+    meta = docs[0].metadata
+    assert meta["origin"]["filename"] == "rows.csv"
+    assert meta["ft"] != "col-ft"
+    assert meta["ingest_batch"] == "batch-1"
+    assert meta["category"] == "news"

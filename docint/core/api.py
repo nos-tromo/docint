@@ -6,6 +6,7 @@ import io
 import json
 import mimetypes
 import os
+import re
 import secrets
 import threading
 import time
@@ -1272,6 +1273,21 @@ def _resolve_artifacts_dir() -> Path:
     return load_path_env().artifacts
 
 
+def _real_path(path: Path) -> Path | None:
+    """Return *path*'s real location, or ``None`` when it cannot name a file.
+
+    Args:
+        path (Path): Any path, possibly holding a NUL byte.
+
+    Returns:
+        Path | None: The real path, or ``None`` when the OS refuses the name.
+    """
+    try:
+        return Path(os.path.realpath(path))
+    except (OSError, ValueError):
+        return None
+
+
 def _source_inside(path: Path, folder: Path) -> Path | None:
     """Return where *path* really is, when that is a regular file inside *folder*.
 
@@ -1285,18 +1301,22 @@ def _source_inside(path: Path, folder: Path) -> Path | None:
     Returns:
         Path | None: The file's real path, or ``None`` when it is elsewhere or no file.
     """
-    real = Path(os.path.realpath(path))
-    if not real.is_relative_to(os.path.realpath(folder)) or not real.is_file():
+    real, root = _real_path(path), _real_path(folder)
+    if real is None or root is None or not real.is_relative_to(root) or not real.is_file():
         return None
     return real
+
+
+#: A document's folder in the artifacts tree is named by its SHA-256.
+_DOCUMENT_HASH = re.compile(r"[0-9a-f]{64}")
 
 
 def _extracted_figure(path: Path) -> Path | None:
     """Return where *path* really is, when it is a figure the PDF pipeline extracted.
 
-    An image point stored before thumbnails existed names its figure under
-    ``PIPELINE_ARTIFACTS_DIR/<document hash>/images/``; nothing else in that
-    tree is a source.
+    An image point stored before thumbnails existed names its figure as
+    ``PIPELINE_ARTIFACTS_DIR/<document SHA-256>/images/image-<page>-<id>.<ext>``;
+    nothing else in that tree is a source, the figure's ``.json`` record included.
 
     Args:
         path (Path): A candidate source file.
@@ -1304,9 +1324,18 @@ def _extracted_figure(path: Path) -> Path | None:
     Returns:
         Path | None: The figure's real path, or ``None`` for anything else.
     """
-    real = Path(os.path.realpath(path))
-    artifacts = Path(os.path.realpath(_resolve_artifacts_dir()))
-    if real.parent.name != "images" or real.parent.parent.parent != artifacts or not real.is_file():
+    real, artifacts = _real_path(path), _real_path(_resolve_artifacts_dir())
+    if real is None or artifacts is None:
+        return None
+    document = real.parent.parent
+    if (
+        real.parent.name != "images"
+        or document.parent != artifacts
+        or not _DOCUMENT_HASH.fullmatch(document.name)
+        or not real.name.startswith("image-")
+        or real.suffix == ".json"
+        or not real.is_file()
+    ):
         return None
     return real
 
@@ -1468,13 +1497,14 @@ def _resolve_source_file_path(
             )
         if points:
             payload = points[0].payload or {}
-            file_path_str = (
-                payload.get("file_path")
-                or payload.get("path")
-                or (payload.get("metadata") or {}).get("file_path")
-                or (payload.get("origin") or {}).get("file_path")
-                or payload.get("source_path")
-            )
+            nested = [payload.get(key) for key in ("metadata", "origin")]
+            stored = [
+                payload.get("file_path"),
+                payload.get("path"),
+                *(part.get("file_path") for part in nested if isinstance(part, dict)),
+                payload.get("source_path"),
+            ]
+            file_path_str = next((value for value in stored if isinstance(value, str) and value), None)
     except Exception as exc:
         logger.warning("Failed to resolve source file for {}/{}: {}", collection, file_hash, exc)
 
@@ -1482,18 +1512,15 @@ def _resolve_source_file_path(
         own_folder = _resolve_qdrant_src_dir() / collection
     except Exception:
         return None
-    candidates: list[Path] = []
-    filename: str | None
     if file_path_str:
-        candidates.append(Path(file_path_str))
-        filename = Path(file_path_str).name
-    else:
-        filename = filename_hint
-    if filename:
-        candidates.append(own_folder / filename)
-
-    for candidate in candidates:
-        served = _source_inside(candidate, own_folder) or _extracted_figure(candidate)
+        served = _source_inside(Path(file_path_str), own_folder) or _extracted_figure(Path(file_path_str))
+        if served is not None:
+            return served
+    # A moved stored path is looked up by its name, a hint by its relative
+    # path; either stays in the collection's folder.
+    name_parts = _relative_parts(Path(file_path_str).name if file_path_str else filename_hint or "")
+    if name_parts:
+        served = _source_inside(own_folder.joinpath(*name_parts), own_folder)
         if served is not None:
             return served
     if file_path_str and Path(file_path_str).is_file():

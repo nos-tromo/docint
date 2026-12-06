@@ -1622,7 +1622,9 @@ path. Used by the UI Inspector page to render citations.
 The path is read from the stored point, but a file is served only from the
 collection's own folder, `QDRANT_SRC_DIR/<collection>/`, compared as real
 paths (no `..`, no symlink out), or as a figure the PDF pipeline extracted
-under `PIPELINE_ARTIFACTS_DIR/<document hash>/images/`. Any other path
+(`PIPELINE_ARTIFACTS_DIR/<document SHA-256>/images/image-…`, not its `.json`
+record). A file name without a stored path is looked up in the collection's
+folder only. Any other path
 answers `404`; a stored path that names an existing file elsewhere is also
 logged as a warning. The shared `DATA_PATH` is
 not searched: ingestion copies a batch into the collection's folder first.

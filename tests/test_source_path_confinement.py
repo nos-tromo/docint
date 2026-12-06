@@ -14,10 +14,13 @@ from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
+from loguru import logger
 
 import docint.core.api as api_module
 
 COLLECTION = "uabc__docs"
+#: A synthetic document SHA-256, the name of a document's artifacts folder.
+DOC_HASH = "0123456789abcdef" * 4
 
 
 @pytest.fixture
@@ -103,9 +106,21 @@ def test_a_stored_path_in_a_subfolder_of_the_collection_resolves(
         lambda r: r.sources / "u999__other" / "report.pdf",
         lambda r: r.own / ".." / "u999__other" / "report.pdf",
         lambda r: r.data / "staged.pdf",
-        lambda r: r.artifacts / "doc-hash" / "chunks.jsonl",
+        lambda r: r.artifacts / DOC_HASH / "chunks.jsonl",
+        lambda r: r.artifacts / DOC_HASH / "images" / "image-1-ab12.json",
+        lambda r: r.artifacts / "not-a-hash" / "images" / "image-1-ab12.png",
+        lambda r: r.artifacts / DOC_HASH / "images" / "notes.txt",
     ],
-    ids=["outside-every-root", "another-collection", "dot-dot", "data-dir", "artifact-not-a-figure"],
+    ids=[
+        "outside-every-root",
+        "another-collection",
+        "dot-dot",
+        "data-dir",
+        "artifact-not-a-figure",
+        "figure-record",
+        "figure-outside-a-document-folder",
+        "not-a-figure-name",
+    ],
 )
 def test_a_stored_path_outside_the_collection_folder_is_refused(
     monkeypatch: pytest.MonkeyPatch, roots: SimpleNamespace, where: Any
@@ -143,7 +158,7 @@ def test_a_link_inside_the_folder_pointing_out_of_it_is_refused(
 
 def test_a_figure_the_pipeline_extracted_resolves(monkeypatch: pytest.MonkeyPatch, roots: SimpleNamespace) -> None:
     """An image point stored before thumbnails existed names its figure in the artifacts tree."""
-    figure = _file(roots.artifacts / "doc-hash" / "images" / "image-1-ab12.png")
+    figure = _file(roots.artifacts / DOC_HASH / "images" / "image-1-ab12.png")
     _stored(monkeypatch, {"image_id": "h", "file_path": str(figure)})
 
     assert api_module._resolve_source_file_path(COLLECTION, "h") == figure
@@ -157,18 +172,86 @@ def test_a_file_name_hint_resolves_inside_the_folder(monkeypatch: pytest.MonkeyP
     assert api_module._resolve_source_file_path(COLLECTION, "h", filename_hint="report.pdf") == doc
 
 
-@pytest.mark.parametrize("hint", ["../u999__other/report.pdf", "{other}/report.pdf"])
+@pytest.mark.parametrize(
+    "hint",
+    [
+        "../u999__other/report.pdf",
+        "{other}/report.pdf",
+        "../../artifacts/{doc}/images/image-1-ab12.png",
+        "{artifacts}/{doc}/images/image-1-ab12.png",
+    ],
+    ids=["relative", "absolute", "relative-to-a-figure", "absolute-to-a-figure"],
+)
 def test_a_file_name_hint_cannot_leave_the_folder(
     monkeypatch: pytest.MonkeyPatch, roots: SimpleNamespace, hint: str
 ) -> None:
-    """A relative or absolute name in the hint never reaches another collection's file."""
+    """A relative or absolute name in the hint reaches neither another collection's file nor a figure."""
     other = roots.sources / "u999__other"
     _file(other / "report.pdf")
+    _file(roots.artifacts / DOC_HASH / "images" / "image-1-ab12.png")
     _stored(monkeypatch, None)
 
-    resolved = api_module._resolve_source_file_path(COLLECTION, "h", filename_hint=hint.format(other=other))
+    resolved = api_module._resolve_source_file_path(
+        COLLECTION, "h", filename_hint=hint.format(other=other, artifacts=roots.artifacts, doc=DOC_HASH)
+    )
 
     assert resolved is None
+
+
+def test_a_file_name_hint_keeps_its_subfolder(monkeypatch: pytest.MonkeyPatch, roots: SimpleNamespace) -> None:
+    """A folder upload's citation names a relative path, which resolves inside the folder."""
+    dossier = _file(roots.own / "profile-a" / "dossier.json")
+    _stored(monkeypatch, None)
+
+    assert api_module._resolve_source_file_path(COLLECTION, "h", filename_hint="profile-a/dossier.json") == dossier
+
+
+@pytest.mark.parametrize("collection", ["", ".", "..", "uabc__docs/../u999__other"])
+def test_a_collection_that_is_not_one_folder_name_resolves_nothing(
+    monkeypatch: pytest.MonkeyPatch, roots: SimpleNamespace, collection: str
+) -> None:
+    """The collection names one folder under the sources root, never a path."""
+    doc = _file(roots.sources / "u999__other" / "report.pdf")
+    _stored(monkeypatch, {"file_hash": "h", "file_path": str(doc)})
+
+    assert api_module._resolve_source_file_path(collection, "h", filename_hint="report.pdf") is None
+
+
+def test_a_name_with_a_nul_byte_resolves_nothing(monkeypatch: pytest.MonkeyPatch, roots: SimpleNamespace) -> None:
+    """A path the OS cannot name is not served, and does not raise."""
+    _file(roots.own / "report.pdf")
+    _stored(monkeypatch, {"file_hash": "h", "file_path": str(roots.own / "report.pdf\x00.txt")})
+
+    assert api_module._resolve_source_file_path(COLLECTION, "h") is None
+
+    _stored(monkeypatch, None)
+
+    assert api_module._resolve_source_file_path(COLLECTION, "h", filename_hint="report\x00.pdf") is None
+
+
+def test_a_stored_path_that_is_no_string_is_passed_over(
+    monkeypatch: pytest.MonkeyPatch, roots: SimpleNamespace
+) -> None:
+    """A non-string ``file_path`` is skipped for the next path key instead of failing the lookup."""
+    doc = _file(roots.own / "report.pdf")
+    _stored(monkeypatch, {"file_hash": "h", "file_path": 1234, "source_path": str(doc)})
+
+    assert api_module._resolve_source_file_path(COLLECTION, "h") == doc
+
+
+def test_a_refused_stored_path_is_logged_without_it(monkeypatch: pytest.MonkeyPatch, roots: SimpleNamespace) -> None:
+    """The refusal is logged with the collection and hash, never the path the payload named."""
+    outside = _file(roots.sources.parent / "elsewhere.sqlite3")
+    _stored(monkeypatch, {"file_hash": "h", "file_path": str(outside)})
+    messages: list[str] = []
+    handler = logger.add(messages.append, format="{message}", level="WARNING")
+    try:
+        assert api_module._resolve_source_file_path(COLLECTION, "h") is None
+    finally:
+        logger.remove(handler)
+
+    assert any("Refused a stored source path" in m and COLLECTION in m for m in messages)
+    assert not any("elsewhere.sqlite3" in m for m in messages)
 
 
 def test_the_data_directory_is_no_longer_searched_by_name(
