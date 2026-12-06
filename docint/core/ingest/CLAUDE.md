@@ -14,7 +14,7 @@ Design notes for `docint/core/ingest/`; the repo-wide rules are in the root `CLA
   be parsed back on; `collection_of_key` is that parse and `inflight` needs
   it) — a PDF's
   page pipeline plus its figures, an image's caption/OCR/CLIP point, a clip's
-  Nextext transcript plus keyframes — keyed `kind:collection:hash` so a file
+  Nextext transcript plus keyframes — keyed `kind#collection#hash` so a file
   is never in flight twice. `submit` is get-or-submit, `run` is join-or-run,
   `join` waits for whoever is filling a cache, and a finished key is evicted:
   **the pool holds no results, the caches are the memory** (PDF artifacts,
