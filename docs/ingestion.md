@@ -594,7 +594,12 @@ ingestion path:
 
 `tables.py` reads `.csv`, `.tsv`, `.xls`, `.xlsx`, and `.parquet` files
 via Pandas. Each row becomes a document whose metadata carries the
-configured id/text/metadata columns.
+configured id/text/metadata columns. A column named like a key the reader
+sets itself (`RESERVED_METADATA_KEYS`: the row structure `origin`, `source`,
+`table`, `ft`, and the file keys `file_path`, `file_name`, `filename`,
+`file_hash`, `path`, `source_path`, `source_file`) is not copied into the
+metadata; it stays in `table.columns` and in the row's text when it is a text
+column, and the reader logs that it was kept out.
 
 ### JSON — `json.py`
 

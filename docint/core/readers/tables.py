@@ -25,6 +25,24 @@ from docint.utils.mimetype import get_mimetype
 RowFilter = Callable[[dict[str, Any]], bool]
 ORIGINAL_INDEX_COL = "_original_row_index"
 
+#: Keys a column never sets: the row structure the reader writes itself, and
+#: every key a source's file is named or found by downstream.
+RESERVED_METADATA_KEYS = frozenset(
+    {
+        "origin",
+        "source",
+        "table",
+        "ft",
+        "file_path",
+        "file_name",
+        "filename",
+        "file_hash",
+        "path",
+        "source_path",
+        "source_file",
+    }
+)
+
 
 @dataclass(slots=True)
 class TableReader(BaseReader):
@@ -278,6 +296,16 @@ class TableReader(BaseReader):
         )
         if ORIGINAL_INDEX_COL in meta_cols:
             meta_cols.remove(ORIGINAL_INDEX_COL)
+        reserved = RESERVED_METADATA_KEYS | set(extra_info)
+        shadowing = [c for c in meta_cols if c in reserved]
+        if shadowing:
+            # The names are the reader's own keys, so logging them reveals no content.
+            logger.warning(
+                "[TableReader] Kept the reader's own value for {} same-named column(s): {}",
+                len(shadowing),
+                ", ".join(sorted(map(str, shadowing))),
+            )
+            meta_cols = [c for c in meta_cols if c not in reserved]
 
         n_rows, n_cols = len(df), len(df.columns)
         columns = [c for c in df.columns if c != ORIGINAL_INDEX_COL]
