@@ -2166,6 +2166,104 @@ describe('Chat transcript layout', () => {
   })
 })
 
+describe('Chat — the way back to the latest message', () => {
+  const ARROW = { name: 'Scroll to the latest message' }
+  const HISTORY = [
+    { role: 'user', content: 'First question' },
+    { role: 'assistant', content: 'First answer', sources: [] }
+  ]
+
+  afterEach(() => vi.unstubAllGlobals())
+
+  /** The transcript, given a layout jsdom does not do: 1000px in a 300px view. */
+  async function transcript() {
+    const el = (await screen.findByText('First answer')).closest<HTMLElement>('.overflow-auto')
+    if (el === null) throw new Error('the answer is in no scroller')
+    Object.defineProperty(el, 'scrollHeight', { value: 1000, configurable: true })
+    Object.defineProperty(el, 'clientHeight', { value: 300, configurable: true })
+    return el
+  }
+
+  function scrollTo(el: HTMLElement, top: number) {
+    el.scrollTop = top
+    fireEvent.scroll(el)
+  }
+
+  beforeEach(() => {
+    useUiStore.setState({ selectedCollection: 'docs' })
+    mockHistoryFetch(HISTORY)
+  })
+
+  it('is an arrow shown only while the view is not at its bottom', async () => {
+    renderChatWithSession('sess-scroll')
+    const view = await transcript()
+    expect(screen.queryByRole('button', ARROW)).not.toBeInTheDocument()
+
+    scrollTo(view, 200)
+    const arrow = screen.getByRole('button', ARROW)
+    // Over the turns, not among them: it must not scroll away with the text.
+    expect(view).not.toContainElement(arrow)
+
+    const glide = vi.fn()
+    view.scrollTo = glide
+    fireEvent.click(arrow)
+    expect(glide).toHaveBeenCalledExactlyOnceWith({ top: 1000, behavior: 'smooth' })
+    expect(screen.queryByRole('button', ARROW)).not.toBeInTheDocument()
+  })
+
+  it('is taken for the user when a question is sent, and only then while it is answered', async () => {
+    renderChatWithSession('sess-scroll')
+    const view = await transcript()
+    scrollTo(view, 200)
+
+    let stream!: ReadableStreamDefaultController<Uint8Array>
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        stream = controller
+      }
+    })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ ok: true, status: 200, body }))
+    )
+    await userEvent.type(screen.getByPlaceholderText(/ask something/i), 'Second question')
+    await userEvent.click(screen.getByRole('button', { name: /send/i }))
+    await screen.findByText('Second question')
+    expect(view.scrollTop).toBe(1000)
+    expect(screen.queryByRole('button', ARROW)).not.toBeInTheDocument()
+
+    // Scrolled up again to read: the text that arrives leaves the view there.
+    scrollTo(view, 150)
+    stream.enqueue(new TextEncoder().encode('data: {"token":"Second answer"}\n\n'))
+    await screen.findByText('Second answer')
+    expect(view.scrollTop).toBe(150)
+    expect(screen.getByRole('button', ARROW)).toBeInTheDocument()
+  })
+
+  it('does not stay over the next chat, where nothing scrolls', async () => {
+    // The route keeps this component mounted from one chat to the next. An emptied transcript that
+    // was read at its very top does not move, so no scroll event says that it is at its bottom.
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    useUiStore.setState({ currentSessionId: 'sess-scroll' })
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={['/chat/sess-scroll']}>
+          <Routes>
+            <Route path="/chat" element={<Chat />} />
+            <Route path="/chat/:sessionId" element={<Chat />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+    scrollTo(await transcript(), 0)
+    expect(screen.getByRole('button', ARROW)).toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole('button', { name: 'New chat' }))
+    await waitFor(() => expect(screen.queryByText('First answer')).not.toBeInTheDocument())
+    expect(screen.queryByRole('button', ARROW)).not.toBeInTheDocument()
+  })
+})
+
 describe('Chat — question lists', () => {
   const json = (body: unknown, status = 200) =>
     Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }))

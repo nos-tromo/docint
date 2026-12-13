@@ -150,6 +150,7 @@ export const de: Strings = {
   'chat.source_toggle_details': 'Quellendetails anzeigen',
   'chat.source_no_excerpt': 'Zu dieser Quelle ist kein Textauszug gespeichert.',
   'chat.ask_placeholder': 'Etwas fragen…',
+  'chat.scroll_to_bottom': 'Zur neuesten Nachricht',
   'chat.send': 'Senden',
   'chat.retrieval_session': 'Kompletten Chat einbeziehen (stateful)',
   'chat.retrieval_stateless': 'Nur aktuellste Nachricht (stateless)',

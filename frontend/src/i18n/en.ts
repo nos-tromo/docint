@@ -143,6 +143,7 @@ export const en = {
   'chat.source_toggle_details': 'Show source details',
   'chat.source_no_excerpt': 'No excerpt is stored for this source.',
   'chat.ask_placeholder': 'Ask something…',
+  'chat.scroll_to_bottom': 'Scroll to the latest message',
   'chat.send': 'Send',
   'chat.retrieval_session': 'Whole chat (stateful)',
   'chat.retrieval_stateless': 'Last message only (stateless)',
