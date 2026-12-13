@@ -1,6 +1,15 @@
 import { useEffect, useReducer, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { AttachButton, ChatComposer, DownloadButton, NewButton, PageHeader, SendButton } from '@infra/ui'
+import {
+  AttachButton,
+  ChatComposer,
+  DownloadButton,
+  NewButton,
+  PageHeader,
+  ScrollToBottomButton,
+  SendButton,
+  useStickToBottom
+} from '@infra/ui'
 import { streamQuery } from '@/api/chat'
 import { ApiError } from '@/api/client'
 import { describeError, streamErrorText } from '@/api/errorMessage'
@@ -10,7 +19,6 @@ import { clearSessionTopic } from '@/api/sessions'
 import type { AgentStep, ChatFinalEvent, ReportItemInput } from '@/api/types'
 import { useChatFiltersStore } from '@/stores/chatFilters'
 import { useSessionHistory } from '@/hooks/useSessions'
-import { useStickToBottom } from '@/hooks/useStickToBottom'
 import { useConfig } from '@/hooks/useConfig'
 import { useQuestionRun } from '@/hooks/useQuestionRun'
 import { useReportDedupeKeys } from '@/hooks/useReports'
@@ -183,7 +191,12 @@ export function Chat() {
   const [reportStatus, setReportStatus] = useState<HTMLDivElement | null>(null)
   // `state.turns` is a fresh array on every streamed token, so the transcript
   // follows the growing answer — but only while the user sits at the bottom.
-  const transcript = useStickToBottom<HTMLDivElement>(state.turns)
+  const {
+    ref: transcriptRef,
+    onScroll: onTranscriptScroll,
+    atBottom,
+    scrollToBottom
+  } = useStickToBottom<HTMLDivElement>(state.turns)
   const abortRef = useRef<AbortController | null>(null)
   const key = draftKey(sessionIdParam)
   const draft = useChatUiStore((s) => s.drafts[key] ?? '')
@@ -276,7 +289,9 @@ export function Chat() {
     abortRef.current?.abort()
     abortRef.current = null
     dispatch({ type: 'reset' })
-  }, [sessionIdParam])
+    // The next chat opens at its latest message, wherever this one was read.
+    scrollToBottom('instant')
+  }, [sessionIdParam, scrollToBottom])
 
   useEffect(() => {
     // Starting a new chat only clears the session id. From `/chat/:sessionId`
@@ -290,9 +305,10 @@ export function Chat() {
     abortRef.current?.abort()
     abortRef.current = null
     dispatch({ type: 'reset' })
+    scrollToBottom('instant')
     // "Answer from" belongs to one chat: the next one starts from everything.
     setRetrievalTarget('all')
-  }, [sessionIdParam, currentSessionId, setRetrievalTarget])
+  }, [sessionIdParam, currentSessionId, setRetrievalTarget, scrollToBottom])
 
   const onNewChat = () => {
     setCurrentSessionId(null)
@@ -366,6 +382,8 @@ export function Chat() {
       unsavedId: filters.retrievalMode === 'stateless' ? Date.now().toString(36) : undefined
     })
     clearDraft(key)
+    // Sent from further up, the question and its answer are still to be seen.
+    scrollToBottom('instant')
 
     const ac = new AbortController()
     abortRef.current = ac
@@ -698,8 +716,8 @@ export function Chat() {
           {/* `relative` holds each turn's absolutely positioned `sr-only` label in here; without it
               the labels escape to the document and the page scrolls below the app. */}
           <div
-            ref={transcript.ref}
-            onScroll={transcript.onScroll}
+            ref={transcriptRef}
+            onScroll={onTranscriptScroll}
             className="relative flex-1 min-h-0 overflow-auto"
           >
             <div className="mx-auto w-full max-w-3xl space-y-6 px-4">
@@ -716,6 +734,16 @@ export function Chat() {
                 />
               ))}
             </div>
+          </div>
+          {/* No height of its own: it holds the arrow above what follows, over the turns. */}
+          <div className="relative">
+            {!atBottom && (
+              <ScrollToBottomButton
+                label={t('chat.scroll_to_bottom')}
+                onClick={() => scrollToBottom()}
+                className="absolute bottom-3 left-1/2 -translate-x-1/2"
+              />
+            )}
           </div>
           {(pendingList || questionRun.run) && (
             <div className="mx-auto mt-3 w-full max-w-3xl px-4">

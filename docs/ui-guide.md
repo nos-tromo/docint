@@ -108,6 +108,11 @@ chevron beside it. The composer
 is one pill under the transcript (`ChatComposer`) with the reasoning switch and
 Send at its end.
 
+The transcript follows an answer while you are at its bottom (`@infra/ui`
+`useStickToBottom`). Scrolled up to read, it stays where you are, and a round
+arrow above the composer (`ScrollToBottomButton`) leads back to the latest
+message. Sending a question goes there too, and another chat opens there.
+
 Once a chat has a turn, the header row gains two actions, innermost so their
 arrival moves nothing: **Download** (the transcript as text) and **Add the
 whole chat to report** (`AddAllToReportButton` with chat copy). The latter
