@@ -3,6 +3,7 @@ import { AppShell, PurposeBar, type PurposeBarLabels } from '@infra/ui'
 import { Sidebar } from './Sidebar'
 import { PreviewDialog } from '@/components/common/PreviewDialog'
 import { PURPOSE_SCOPE } from '@/api/client'
+import { AppHelp } from '@/help/AppHelp'
 import { useT } from '@/i18n/LanguageContext'
 import { useConfig } from '@/hooks/useConfig'
 import { useWhoami } from '@/hooks/useWhoami'
@@ -70,6 +71,7 @@ export function Shell({ children }: { children: ReactNode }) {
             labels={purposeLabels}
           />
         }
+        help={<AppHelp />}
         sidebar={<Sidebar />}
       >
         {children}

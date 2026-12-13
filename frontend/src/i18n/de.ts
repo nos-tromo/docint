@@ -16,6 +16,10 @@ export const de: Strings = {
   'appHeader.theme_light': 'Hell',
   'appHeader.theme_dark': 'Dunkel',
 
+  // help (die Anleitung selbst: src/help/de.md)
+  'help.title': 'Anleitung',
+  'help.close': 'Schließen',
+
   // Zweckleiste: der für das Datenschutz-Protokoll angegebene Zweck
   'purpose.name': 'Zweck',
   'purpose.empty': 'Kein Zweck angegeben',

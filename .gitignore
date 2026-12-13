@@ -103,6 +103,8 @@ wheels/*.whl
 !docs/
 !docs/**/*.md
 !frontend/src/lib/
+# The user guide the frontend build imports.
+!frontend/src/help/*.md
 !frontend/index.html
 !frontend/public/*.png
 !scripts/

@@ -14,6 +14,10 @@ export const en = {
   'appHeader.theme_light': 'light',
   'appHeader.theme_dark': 'dark',
 
+  // help (the guide itself: src/help/en.md)
+  'help.title': 'User guide',
+  'help.close': 'Close',
+
   // Purpose bar: the purpose stated for the data-protection audit log
   'purpose.name': 'Purpose',
   'purpose.empty': 'No purpose stated',
