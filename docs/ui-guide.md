@@ -35,8 +35,9 @@ which proxies API calls to the backend on `:8000`.
   purpose is stated (`refetchRefusedOnPurpose`, `src/api/queryClient.ts`).
 - `src/layout/Shell.tsx` is the persistent layout: `@infra/ui`'s `AppShell`,
   whose one header row carries the federation portal link, the title and
-  version, the **purpose bar**, the light/dark/system theme toggle and the
-  user menu, with the collapsible sidebar beside the main area;
+  version, the **purpose bar**, the question mark that opens the user guide
+  (`src/help/AppHelp.tsx`), the light/dark/system theme toggle and the user
+  menu, with the collapsible sidebar beside the main area;
   `src/layout/Sidebar.tsx` holds the navigation, the collection selector, and
   the session list. The shell also mounts the app-wide `PreviewDialog`.
 - The purpose bar (`@infra/ui`'s `PurposeBar`, scope `docint`) is where the
@@ -755,3 +756,4 @@ pnpm test:watch    # watch mode
 3. Put shared widgets under `src/components/<area>/` and data access in a
    `src/hooks/use*.ts` hook backed by an `src/api/*.ts` wrapper.
 4. Add a Vitest spec next to the new files.
+5. Describe it in both user guides, `src/help/de.md` and `src/help/en.md`.

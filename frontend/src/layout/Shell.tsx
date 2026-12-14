@@ -3,6 +3,7 @@ import { AppShell, PurposeBar, type PurposeBarLabels } from '@infra/ui'
 import { Sidebar } from './Sidebar'
 import { PreviewDialog } from '@/components/common/PreviewDialog'
 import { PURPOSE_SCOPE } from '@/api/client'
+import { AppHelp } from '@/help/AppHelp'
 import { useT } from '@/i18n/LanguageContext'
 import { useConfig } from '@/hooks/useConfig'
 import { useWhoami } from '@/hooks/useWhoami'
@@ -44,7 +45,7 @@ export function Shell({ children }: { children: ReactNode }) {
   return (
     <>
       <AppShell
-        title="docint"
+        title="Document Intelligence"
         // The backend's trusted-header principal (X-Auth-User) is resolved
         // server-side and echoed back via the authenticated GET /whoami —
         // undefined while loading or on a fetch error, so the header simply
@@ -70,6 +71,7 @@ export function Shell({ children }: { children: ReactNode }) {
             labels={purposeLabels}
           />
         }
+        help={<AppHelp />}
         sidebar={<Sidebar />}
       >
         {children}
