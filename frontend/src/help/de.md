@@ -1,232 +1,254 @@
-## Wofür ist docint?
+## Überblick
 
-Mit docint durchsuchen und befragen Sie Ihre eigenen Dokumente. Sie laden
-Dateien in eine Sammlung und stellen Fragen dazu. Ein KI-Modell antwortet und
-nennt die Stellen, auf die es sich stützt. Außerdem wertet docint die Dokumente
-aus, zum Beispiel nach Namen und Themen. Was Sie davon brauchen, stellen Sie in
-einem Bericht zusammen.
+Mit Document Intelligence erschließen Sie den Inhalt Ihrer eigenen Dokumente.
+Sie importieren Dateien in eine Sammlung und stellen Fragen dazu. Ein KI-Modell
+beantwortet die Fragen und nennt die Textstellen, auf die es sich stützt.
+Darüber hinaus lassen sich die Dokumente auswerten, zum Beispiel nach Namen und
+Themen. Wichtige Ergebnisse stellen Sie in einem Bericht zusammen.
 
 ## Erste Schritte
 
-1. Öffnen Sie links **Datenimport**.
-2. Geben Sie unter **Sammlung** einen Namen ein. docint legt die Sammlung an.
+1. Öffnen Sie in der Seitenleiste **Datenimport**.
+2. Geben Sie unter **Sammlung** einen Namen ein. Die Sammlung wird automatisch
+   angelegt.
 3. Ziehen Sie Ihre Dateien in das Feld darunter und klicken Sie auf
    **Importieren**.
-4. Warten Sie, bis der Import abgeschlossen ist. docint wählt die Sammlung dann
-   aus.
+4. Warten Sie, bis der Import abgeschlossen ist. Die Sammlung wird danach
+   automatisch ausgewählt.
 5. Öffnen Sie **Chat** und stellen Sie Ihre erste Frage.
 
-## Die Sammlung
+## Mit Sammlungen arbeiten
 
-Links oben steht die Sammlung, in der Sie gerade arbeiten. Klicken Sie auf den
-Namen, um zu einer anderen zu wechseln. Dokumente, Chats, Auswertungen und
-Berichte gehören immer zu einer Sammlung. Sie sehen nur die der gewählten.
+Oben in der Seitenleiste sehen Sie, in welcher Sammlung Sie gerade arbeiten.
+Klicken Sie auf den Namen, um die Sammlung zu wechseln. Dokumente, Chats,
+Auswertungen und Berichte gehören immer zu einer Sammlung. Angezeigt werden nur
+die Inhalte der ausgewählten Sammlung.
 
-- Legen Sie für jeden Vorgang eine eigene Sammlung an. Dann stammen die
-  Antworten nur aus den Dokumenten, die dazugehören.
-- Beim Wechsel schließt docint den offenen Chat. Sie finden ihn unter
-  **Sessions** wieder, wenn Sie zurückwechseln.
-- Um die Sammlung zu löschen, zeigen Sie auf ihren Namen und klicken auf den
-  Papierkorb. Damit löschen Sie auch ihre Dokumente, Chats und Berichte. Das
-  lässt sich nicht rückgängig machen. Einzelne Dokumente können Sie nicht
-  löschen.
+- Legen Sie für jeden Vorgang eine eigene Sammlung an. So beruhen die Antworten
+  nur auf den zugehörigen Dokumenten.
+- Beim Wechsel der Sammlung wird der geöffnete Chat geschlossen. Sobald Sie
+  zurückwechseln, finden Sie ihn unter **Sessions** wieder.
+- Um die Sammlung zu löschen, bewegen Sie den Mauszeiger auf ihren Namen und
+  klicken auf das Papierkorbsymbol. Dabei werden auch die zugehörigen Dokumente,
+  Chats und Berichte gelöscht. Das lässt sich nicht rückgängig machen. Einzelne
+  Dokumente können nicht gelöscht werden.
 
 ## Dateien importieren
 
 1. Öffnen Sie **Datenimport** und geben Sie unter **Sammlung** einen neuen Namen
-   ein. Wählen Sie eine vorhandene Sammlung, kommen die Dateien dort hinzu.
-2. Ziehen Sie Dateien oder einen Ordner in das Feld oder klicken Sie darauf.
-3. Wählen Sie, was docint zusätzlich erstellen soll. Ein Klick schaltet eine
-   Auswertung ein oder aus:
-   - **Entitäten** findet Namen, zum Beispiel von Personen und Orten.
-   - **Hatespeech** markiert Stellen, die Hassrede sein könnten.
-   - **Zusammenfassung** fasst die Sammlung zusammen. Das dauert am längsten.
-   - **Themen** ordnet die Textstellen nach Themen. Die Auswahl erscheint nur,
-     wenn sie bei Ihnen eingerichtet ist.
+   ein. Wählen Sie stattdessen eine vorhandene Sammlung aus, werden die Dateien
+   dort hinzugefügt.
+2. Ziehen Sie Dateien oder einen Ordner in das Feld. Alternativ klicken Sie
+   darauf und wählen die Dateien aus.
+3. Legen Sie fest, welche Auswertungen zusätzlich erstellt werden sollen. Mit
+   einem Klick schalten Sie eine Auswertung ein oder aus:
+   - **Entitäten** erkennt Namen, zum Beispiel von Personen und Orten.
+   - **Hatespeech** markiert Textstellen, die Hassrede enthalten könnten.
+   - **Zusammenfassung** fasst den Inhalt der Sammlung zusammen. Diese
+     Auswertung dauert am längsten.
+   - **Themen** ordnet die Textstellen nach Themen. Diese Auswertung wird nur
+     angezeigt, wenn sie in Ihrer Umgebung eingerichtet ist.
 4. Klicken Sie auf **Importieren**.
 
-docint liest PDF- und Word-Dateien (`.docx`), Textdateien, Tabellen und Bilder.
-Audio und Video wandelt es in Text um, wenn das bei Ihnen eingerichtet ist.
-Andere Dateitypen überspringt es.
+Unterstützt werden PDF- und Word-Dateien (`.docx`), Textdateien, Tabellen und
+Bilder. Audio- und Videodateien werden transkribiert, sofern diese Funktion in
+Ihrer Umgebung eingerichtet ist. Andere Dateitypen werden übersprungen.
 
 ### Während des Imports
 
-- Solange die Dateien hochladen, darf der Tab nicht neu geladen oder geschlossen
-  werden. Bricht das Hochladen ab, wählen Sie dieselben Dateien noch einmal aus.
-  Was schon angekommen ist, wird nicht erneut gesendet.
-- Danach arbeitet der Server allein weiter. Sie können die Seite verlassen. Den
-  Stand sehen Sie unter **Importläufe**.
-- Mit **Abbrechen** beenden Sie einen Import. Dateien, die schon fertig sind,
+- Solange Dateien hochgeladen werden, dürfen Sie den Tab weder neu laden noch
+  schließen. Bricht der Vorgang ab, wählen Sie dieselben Dateien erneut aus.
+  Bereits übertragene Dateien werden nicht noch einmal gesendet.
+- Nach dem Hochladen läuft die Verarbeitung auf dem Server weiter. Sie können
+  die Seite verlassen. Den aktuellen Stand sehen Sie unter **Importläufe**.
+- **Abbrechen** beendet einen Import vorzeitig. Bereits verarbeitete Dateien
   bleiben in der Sammlung.
-- Dateien, die schon in der Sammlung sind, überspringt docint. **Entitäten** und
-  **Hatespeech** können Sie für sie nicht nachholen. Eine **Zusammenfassung**
-  und **Themen** erstellen Sie später unter **Analyse**.
+- Dateien, die bereits in der Sammlung enthalten sind, werden übersprungen.
+  **Entitäten** und **Hatespeech** lassen sich für diese Dateien nicht
+  nachträglich ermitteln. **Zusammenfassung** und **Themen** können Sie später
+  unter **Analyse** erstellen.
 
 ## Dokumente ansehen
 
-**Dokumente** zeigt alle Dateien der Sammlung. Zeigen Sie auf eine Zeile, dann
-erscheinen zwei Symbole:
+Unter **Dokumente** sind alle Dateien der Sammlung aufgeführt. Wenn Sie den
+Mauszeiger auf eine Zeile bewegen, erscheinen zwei Symbole:
 
 - **Dokument-Vorschau** öffnet die Datei.
-- **Diese Quelle als Auszug herunterladen (ZIP)** lädt ihren Inhalt als Text
-  herunter.
+- **Diese Quelle als Auszug herunterladen (ZIP)** lädt den Inhalt der Datei als
+  Text herunter.
 
-Unter **Datenauszüge** erstellen Sie mit **Auszug erstellen** den Text der ganzen
-Sammlung: Dokumenttexte, Transkripte und Bildbeschreibungen. Das läuft weiter,
-wenn Sie die Seite verlassen. Den fertigen Auszug laden Sie mit **Auszug
-herunterladen (ZIP)** herunter.
+Im Bereich **Datenauszüge** erzeugt **Auszug erstellen** einen Textauszug der
+gesamten Sammlung mit Dokumenttexten, Transkripten und Bildbeschreibungen. Der
+Vorgang läuft weiter, auch wenn Sie die Seite verlassen. Den fertigen Auszug
+laden Sie über **Auszug herunterladen (ZIP)** herunter.
 
-Ist ein Chat geöffnet, laden Sie rechts oben mit **Session-Quellen herunterladen
-(ZIP)** die Dateien herunter, die er als Quellen nennt.
+Ist ein Chat geöffnet, laden Sie oben rechts über **Session-Quellen
+herunterladen (ZIP)** die Dateien herunter, die darin als Quellen genannt
+werden.
 
 ## Fragen stellen
 
-Schreiben Sie unter **Chat** Ihre Frage in das Feld unten und klicken Sie auf
-**Senden** oder drücken Sie die Eingabetaste. Mit Umschalt- und Eingabetaste
-beginnen Sie eine neue Zeile. Sie können nachfragen: docint kennt den bisherigen
-Chat.
+Geben Sie Ihre Frage unter **Chat** in das Eingabefeld ein und klicken Sie auf
+**Senden** oder drücken Sie die Eingabetaste. Mit der Tastenkombination
+Umschalt+Eingabe fügen Sie einen Zeilenumbruch ein. Rückfragen sind möglich, da
+der bisherige Chat berücksichtigt wird.
 
-**Neuer Chat** beginnt von vorn. Frühere Chats stehen links unter **Sessions**.
-Zeigen Sie auf einen Chat, um ihn mit dem Papierkorb zu löschen.
+Mit **Neuer Chat** beginnen Sie von vorn. Frühere Chats finden Sie in der
+Seitenleiste unter **Sessions**. Um einen Chat zu löschen, bewegen Sie den
+Mauszeiger darauf und klicken auf das Papierkorbsymbol.
 
-### Die Antwort prüfen
+### Antworten prüfen
 
 - Die hochgestellten Zahlen im Text verweisen auf die **Quellen** unter der
-  Antwort. Klicken Sie auf eine Quelle, sehen Sie die Textstelle. Mit
-  **Dokument-Vorschau** öffnen Sie die Datei.
-- Ist die Textstelle in einer anderen Sprache, zeigen Sie darauf und klicken auf
-  **Übersetzen**.
-- docint vergleicht die Antwort mit den Quellen und zeigt das Ergebnis darunter:
-  ein grüner Haken, wenn sie zusammenpassen, ein rotes Kreuz bei einer möglichen
-  Abweichung. Klicken Sie auf die Zeile, um mehr zu erfahren. Bei
-  „Antwortvalidierung nicht verfügbar“ hat docint nicht verglichen.
-- Fragen Sie nach einer Bewertung, gibt das Modell auch eine eigene Einschätzung.
-  Sie ist im Text gekennzeichnet und wird nicht gegen die Quellen geprüft.
+  Antwort. Klicken Sie auf eine Quelle, um die Textstelle anzuzeigen. Über
+  **Dokument-Vorschau** öffnen Sie die zugehörige Datei.
+- Liegt die Textstelle in einer anderen Sprache vor, bewegen Sie den Mauszeiger
+  darauf und klicken auf **Übersetzen**.
+- Die Antwort wird mit den Quellen abgeglichen. Ein grüner Haken unter der
+  Antwort bedeutet, dass beide übereinstimmen. Ein rotes Kreuz weist auf eine
+  mögliche Abweichung hin. Klicken Sie auf die Zeile, um Einzelheiten
+  anzuzeigen. Bei „Antwortvalidierung nicht verfügbar“ hat kein Abgleich
+  stattgefunden.
+- Bitten Sie um eine Bewertung, gibt das Modell zusätzlich eine eigene
+  Einschätzung ab. Diese ist im Text gekennzeichnet und wird nicht mit den
+  Quellen abgeglichen.
 
-Mit **Antwort kopieren** kopieren Sie den Text. **Herunterladen** über dem Chat
-speichert den ganzen Chat als Textdatei.
+**Antwort kopieren** kopiert den Text in die Zwischenablage. **Herunterladen**
+oberhalb des Chats speichert den gesamten Chat als Textdatei.
 
-### Festlegen, woraus docint antwortet
+### Grundlage der Antworten festlegen
 
-Rechts über dem Chat stehen mehrere Symbole. Zeigen Sie auf ein Symbol, um zu
-sehen, was es tut und wie es eingestellt ist.
+Rechts oberhalb des Chats stehen mehrere Symbole. Bewegen Sie den Mauszeiger auf
+ein Symbol, um dessen Funktion und aktuelle Einstellung anzuzeigen.
 
 - **Antworten aus** wechselt mit jedem Klick zwischen **Allem**, **Dokumenten**
   und **Bildern**.
-- Das Symbol daneben legt fest, ob docint Ihre früheren Fragen berücksichtigt.
-  Bei **Nur aktuellste Nachricht (stateless)** tut es das nicht, und die Antwort
-  wird nicht im Chat gespeichert.
-- **Filter** schränkt die Quellen ein, zum Beispiel nach Datum. Setzen Sie zuerst
-  das Häkchen bei **Metadatenfilter aktivieren**. Die Filter gelten auch für neue
-  Chats, bis Sie das Häkchen entfernen.
+- Das Symbol daneben legt fest, ob Ihre früheren Fragen berücksichtigt werden.
+  Bei **Nur aktuellste Nachricht (stateless)** ist das nicht der Fall. Die
+  Antwort wird dann auch nicht im Chat gespeichert.
+- **Filter** schränkt die Quellen ein, zum Beispiel nach Datum. Setzen Sie dazu
+  zuerst das Häkchen bei **Metadatenfilter aktivieren**. Die Filter gelten auch
+  für neue Chats, bis Sie das Häkchen wieder entfernen.
 
-Das Gehirn neben **Senden** schaltet **Reasoning** ein. Das Modell denkt dann
-nach, bevor es antwortet. Das dauert länger.
+Über das Gehirnsymbol neben **Senden** schalten Sie **Reasoning** ein oder aus.
+Ist es eingeschaltet, durchdenkt das Modell die Frage, bevor es antwortet. Das
+verlängert die Antwortzeit.
 
-### Stellen suchen und auswählen
+### Textstellen suchen und auswählen
 
-Rechts neben dem Chat suchen Sie nach Wörtern. Ist die Suche geschlossen, öffnen
-Sie sie mit **Suchbereich einblenden**. docint zeigt Textstellen, die alle Wörter
-enthalten. Unter **Suchen in** wählen Sie statt **Text** auch **Autor**,
-**Netzwerk** oder **UUID**.
+Rechts neben dem Chat durchsuchen Sie die Sammlung nach Begriffen. Ist der
+Suchbereich geschlossen, öffnen Sie ihn über **Suchbereich einblenden**.
+Gefunden werden Textstellen, die alle eingegebenen Begriffe enthalten. Unter
+**Suchen in** können Sie statt **Text** auch **Autor**, **Netzwerk** oder
+**UUID** auswählen.
 
-Klicken Sie auf einen oder mehrere Treffer, antwortet docint nur noch aus diesen
-Stellen. Wie viele es sind, steht über dem Chat. Das Kreuz daneben hebt die
-Auswahl auf.
+Klicken Sie auf einen oder mehrere Treffer, um die Antworten auf diese
+Textstellen zu beschränken. Die Anzahl der ausgewählten Textstellen wird
+oberhalb des Chats angezeigt. Das Kreuz daneben hebt die Auswahl auf.
 
-### Viele Fragen auf einmal
+### Fragenlisten verwenden
 
-1. Schreiben Sie die Fragen in eine Textdatei (`.txt`), eine Frage pro Zeile.
-2. Klicken Sie auf die Büroklammer neben dem Eingabefeld und wählen Sie die Datei.
+1. Erstellen Sie eine Textdatei (`.txt`) mit einer Frage pro Zeile.
+2. Klicken Sie auf die Büroklammer neben dem Eingabefeld und wählen Sie die
+   Datei aus.
 3. Prüfen Sie die Angaben und klicken Sie auf **Fragen ausführen**.
 
-docint beantwortet jede Frage für sich und schreibt alle Antworten in einen neuen
-Chat. Sie können die Seite währenddessen schließen.
+Jede Frage wird für sich beantwortet. Die Antworten erscheinen nacheinander in
+einem neuen Chat. Sie können die Seite währenddessen schließen.
 
 ## Auswertungen ansehen
 
-Unter **Analyse** finden Sie:
+Unter **Analyse** stehen folgende Auswertungen zur Verfügung:
 
-- **Entitäten**: Wählen Sie eine **Entitätskategorie** und eine **Entität**. docint
-  zeigt alle Stellen, an denen sie vorkommt. **Graph** zeigt, welche Entitäten
-  miteinander verbunden sind.
-- **Hatespeech**: die markierten Stellen mit Kategorie und Begründung.
-- **Zusammenfassung**: Mit **Erstellen** oder **Aktualisieren** lassen Sie sie neu
-  schreiben. Das kann einige Minuten dauern.
-- **Themen**: worum es in der Sammlung geht. **Im Chat fragen** öffnet einen
-  neuen Chat, der nur dieses Thema berücksichtigt.
+- **Entitäten**: Wählen Sie eine **Entitätskategorie** und eine **Entität** aus,
+  um alle zugehörigen Textstellen anzuzeigen. Unter **Graph** sehen Sie, welche
+  Entitäten miteinander verbunden sind.
+- **Hatespeech**: Hier finden Sie die markierten Textstellen mit Kategorie und
+  Begründung.
+- **Zusammenfassung**: Über **Erstellen** oder **Aktualisieren** lassen Sie die
+  Zusammenfassung neu schreiben. Das kann einige Minuten dauern.
+- **Themen**: Hier sehen Sie, welche Themen in der Sammlung vorkommen. **Im Chat
+  fragen** öffnet einen neuen Chat, der nur das jeweilige Thema berücksichtigt.
 
-Über den Funden bei **Entitäten** und **Hatespeech** stehen **Alle Funde
-übersetzen**, **Alle Funde zum Bericht hinzufügen** und **CSV exportieren**. Sie
-gelten für alle Funde, auch für solche, die noch nicht angezeigt werden.
+Bei **Entitäten** und **Hatespeech** finden Sie oberhalb der Funde die
+Funktionen **Alle Funde übersetzen**, **Alle Funde zum Bericht hinzufügen** und
+**CSV exportieren**. Sie gelten für sämtliche Funde, auch für noch nicht
+angezeigte.
 
-## Einen Bericht zusammenstellen
+## Berichte zusammenstellen
 
-1. Klicken Sie bei einer Antwort, einem Fund, der Zusammenfassung oder den Themen
-   auf **Zu Bericht hinzufügen**. Der Eintrag kommt in den Bericht, den Sie unter
-   **Bericht** ausgewählt haben. Ist keiner ausgewählt, legt docint einen neuen
-   an.
-2. Öffnen Sie **Bericht** und ergänzen Sie **Titel**, **Bearbeiter/-in** und
-   **Aktenzeichen**.
-3. Ordnen Sie die Einträge mit den Pfeilen und schreiben Sie Notizen dazu.
-4. Klicken Sie auf **Herunterladen** und wählen Sie ein Format. Ein **PDF**
-   entsteht im Hintergrund und lädt herunter, sobald es fertig ist.
+1. Klicken Sie bei einer Antwort, einem Fund, der Zusammenfassung oder den
+   Themen auf **Zu Bericht hinzufügen**. Der Eintrag wird in den Bericht
+   übernommen, der unter **Bericht** ausgewählt ist. Ist kein Bericht
+   ausgewählt, wird automatisch ein neuer angelegt.
+2. Öffnen Sie **Bericht** und füllen Sie **Titel**, **Bearbeiter/-in** und
+   **Aktenzeichen** aus.
+3. Ordnen Sie die Einträge mit den Pfeilen an und ergänzen Sie bei Bedarf
+   Notizen.
+4. Klicken Sie auf **Herunterladen** und wählen Sie ein Format aus. Ein **PDF**
+   wird im Hintergrund erstellt und heruntergeladen, sobald es fertig ist.
 
-Der Bericht hält jeden Eintrag so fest, wie er beim Hinzufügen war. Ein Symbol
-mit Haken zeigt, dass etwas schon **Im Bericht** ist. Klicken Sie noch einmal
-darauf, entfernen Sie es wieder. Einen ganzen Chat fügen Sie über dem Chat mit
-**Ganzen Chat zum Bericht hinzufügen** hinzu.
+Jeder Eintrag bleibt so erhalten, wie er beim Hinzufügen war. Ein Symbol mit
+Haken (**Im Bericht**) kennzeichnet Inhalte, die bereits übernommen wurden.
+Klicken Sie erneut darauf, um den Eintrag wieder zu entfernen. Einen
+vollständigen Chat übernehmen Sie oberhalb des Chats über **Ganzen Chat zum
+Bericht hinzufügen**.
 
-## Überblick und automatische Löschung
+## Dashboard und automatische Löschung
 
 Das **Dashboard** zeigt die häufigsten Entitäten und die letzten Chats der
 Sammlung.
 
-Steht dort **Automatische Löschung**, löscht docint Dokumente eine feste Zeit nach
-dem Import. Chats, Berichte und Auszüge, die darauf beruhen, gehen mit. Was
-demnächst gelöscht wird, ist dort mit Datum aufgeführt. Verlängern können Sie die
-Frist nicht. Laden Sie vorher herunter, was Sie behalten müssen.
+Wird dort **Automatische Löschung** angezeigt, werden Dokumente nach Ablauf
+einer festen Frist ab dem Import gelöscht. Chats, Berichte und Auszüge, die
+darauf beruhen, werden ebenfalls gelöscht. Anstehende Löschungen sind mit Datum
+aufgeführt. Die Frist lässt sich nicht verlängern. Laden Sie Inhalte, die Sie
+weiterhin benötigen, rechtzeitig herunter.
 
-## Den Zweck angeben
+## Zweck angeben
 
-Oben in der Kopfzeile geben Sie an, wofür Sie die App benutzen:
+In der Kopfzeile geben Sie an, zu welchem Zweck Sie Document Intelligence
+nutzen:
 
 1. Klicken Sie auf **Kein Zweck angegeben** oder **Zweck erforderlich**.
-2. Tragen Sie ein **Aktenzeichen**, eine **Begründung** oder beides ein.
+2. Geben Sie ein **Aktenzeichen**, eine **Begründung** oder beides ein.
 3. Klicken Sie auf **Speichern**.
 
-Der Zweck gilt für alles, was Sie danach in docint tun, und wird mit protokolliert.
-Ändern Sie ihn, wenn Sie an etwas anderem weiterarbeiten. Steht dort **Zweck
-erforderlich**, fragt docint vor manchen Aktionen danach.
+Der Zweck gilt für alle nachfolgenden Aktionen in Document Intelligence und wird
+mit ihnen protokolliert. Passen Sie ihn an, sobald Sie an einem anderen Vorgang
+arbeiten. Wird **Zweck erforderlich** angezeigt, werden Sie bei Aktionen, die
+eine Angabe voraussetzen, dazu aufgefordert.
 
-## Gut zu wissen
+## Hinweise zur Nutzung
 
-- Prüfen Sie wichtige Aussagen an den Quellen. Das KI-Modell kann Fehler machen
-  oder etwas übersehen. Findet docint nichts, heißt das nicht, dass in den
-  Dokumenten nichts dazu steht.
-- Auch **Entitäten**, **Hatespeech** und **Themen** erkennt ein Modell. Es
-  markiert manches zu Unrecht und übersieht anderes.
-- Andere Benutzer sehen Ihre Sammlungen, Chats und Berichte nicht. Administratoren
-  können darauf zugreifen. Das wird protokolliert.
-- Übersetzungen speichert docint nicht. Im Bericht bleiben sie, wenn Sie die
-  Stelle erst übersetzen und dann hinzufügen.
+- Prüfen Sie wichtige Aussagen anhand der Quellen. Das KI-Modell kann Fehler
+  machen oder Inhalte übersehen. Auch wenn zu einer Frage nichts gefunden wird,
+  können die Dokumente entsprechende Angaben enthalten.
+- Auch **Entitäten**, **Hatespeech** und **Themen** werden von einem Modell
+  erkannt. Einzelne Textstellen können zu Unrecht markiert oder übersehen
+  werden.
+- Andere Nutzerinnen und Nutzer können Ihre Sammlungen, Chats und Berichte nicht
+  einsehen. Die Administration kann darauf zugreifen. Solche Zugriffe werden
+  protokolliert.
+- Übersetzungen werden nicht gespeichert. Soll eine Übersetzung im Bericht
+  erscheinen, übersetzen Sie die Textstelle, bevor Sie sie hinzufügen.
 
-## Wenn etwas nicht klappt
+## Hilfe bei Problemen
 
-| Was Sie sehen | Was Sie tun können |
+| Problem | Lösung |
 |---|---|
 | **Importieren** lässt sich nicht anklicken | Geben Sie eine **Sammlung** an und wählen Sie mindestens eine Datei aus. |
-| **Fehlgeschlagen** bei einem Import | Importieren Sie die Dateien noch einmal. Was schon fertig ist, überspringt docint. |
-| Eine Datei fehlt unter **Dokumente** | docint kann den Dateityp nicht lesen oder hat in der Datei nichts gefunden. Speichern Sie sie zum Beispiel als PDF und importieren Sie sie noch einmal. |
+| Ein Import wird als **Fehlgeschlagen** angezeigt | Importieren Sie die Dateien erneut. Bereits verarbeitete Dateien werden übersprungen. |
+| Eine Datei fehlt unter **Dokumente** | Der Dateityp wird nicht unterstützt oder die Datei enthält keinen lesbaren Inhalt. Speichern Sie sie zum Beispiel als PDF und importieren Sie sie erneut. |
 | „Live-Aktualisierung getrennt“ | Der Import läuft weiter. Klicken Sie auf **Neu verbinden**. |
-| „Wählen Sie eine Sammlung aus, bevor Sie einen Chat starten“ | Wählen Sie links oben eine Sammlung. |
-| „Die Anfrage ist zu groß für das Modell“ | Stellen Sie eine kürzere Frage oder wählen Sie weniger Stellen aus. |
+| „Wählen Sie eine Sammlung aus, bevor Sie einen Chat starten“ | Wählen Sie oben in der Seitenleiste eine Sammlung aus. |
+| „Die Anfrage ist zu groß für das Modell“ | Stellen Sie eine kürzere Frage oder wählen Sie weniger Textstellen aus. |
 | „Diese Auswahl ist größer, als die Antwort fassen kann“ | Wählen Sie in der Suche einige Treffer ab. |
-| „Diese Antwort wurde nicht fertiggestellt“ | Die Verbindung brach ab, oder ein Fehler trat auf. Stellen Sie die Frage noch einmal. |
-| „Kein Abschnitt enthält alle Suchbegriffe im gewählten Feld“ | Suchen Sie nach weniger Wörtern und prüfen Sie die Filter. |
-| „Für diese Sammlung existiert noch kein Suchindex“ | Wenden Sie sich an den Support. Fragen im Chat funktionieren trotzdem. |
-| „Dienst nicht erreichbar“ | Prüfen Sie Ihre Verbindung und versuchen Sie es später noch einmal. |
+| „Diese Antwort wurde nicht fertiggestellt“ | Die Verbindung wurde unterbrochen oder es ist ein Fehler aufgetreten. Stellen Sie die Frage erneut. |
+| „Kein Abschnitt enthält alle Suchbegriffe im gewählten Feld“ | Verwenden Sie weniger Suchbegriffe und prüfen Sie die Filter. |
+| „Für diese Sammlung existiert noch kein Suchindex“ | Wenden Sie sich an den Support. Fragen im Chat sind weiterhin möglich. |
+| „Dienst nicht erreichbar“ | Prüfen Sie Ihre Verbindung und versuchen Sie es später erneut. |
 
-Kommen Sie nicht weiter, wenden Sie sich an den Support. Den Kontakt finden Sie
-auf der Startseite unter **Problem melden**. Zur Startseite kommen Sie oben
-links über **Übersicht**.
+Besteht das Problem weiterhin, wenden Sie sich an den Support. Die
+Kontaktmöglichkeit finden Sie auf der Startseite unter **Problem melden**. Zur
+Startseite gelangen Sie oben links über **Übersicht**.

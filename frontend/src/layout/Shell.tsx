@@ -45,7 +45,7 @@ export function Shell({ children }: { children: ReactNode }) {
   return (
     <>
       <AppShell
-        title="docint"
+        title="Document Intelligence"
         // The backend's trusted-header principal (X-Auth-User) is resolved
         // server-side and echoed back via the authenticated GET /whoami —
         // undefined while loading or on a fetch error, so the header simply
