@@ -50,6 +50,7 @@ from docint.agents.understanding import ContextualUnderstandingAgent
 from docint.core import collection_writes
 from docint.core.collection_writes import WriteState
 from docint.core.entities.resolution import ResolutionSummary
+from docint.core.findings_view import FindingsFilter, FindingsPage, facet_findings, page_findings
 from docint.core.ingest.ingestion_pipeline import NoSupportedFilesError
 from docint.core.rag import AGENT_LEDGER_CAP, RAG, AgentTurn, IngestStats
 from docint.core.state.session_manager import SessionManager
@@ -893,16 +894,18 @@ class DummyRAG:
         limit: int = 50,
         category: str | None = None,
         min_confidence: str | None = None,
-    ) -> tuple[list[dict[str, Any]], str | None]:
+        view: FindingsFilter | None = None,
+    ) -> FindingsPage:
         """Stub paginated hate-speech iterator that slices ``hate_speech_rows``."""
         from docint.utils.cursor import decode_cursor, encode_cursor
 
         offset = int(decode_cursor(cursor).get("o") or 0)
-        rows = self.hate_speech_rows
-        end = offset + max(1, int(limit))
-        page = rows[offset:end]
-        next_cursor = encode_cursor(end) if end < len(rows) else None
-        return page, next_cursor
+        page, end, total = page_findings(self.hate_speech_rows, view or FindingsFilter(), offset=offset, limit=limit)
+        return FindingsPage(page, encode_cursor(end), total)
+
+    def facet_hate_speech(self, *, view: FindingsFilter | None = None) -> dict[str, Any]:
+        """Stub facet counter over ``hate_speech_rows``."""
+        return facet_findings(self.hate_speech_rows, view or FindingsFilter())
 
     def iter_collection_ner_sources(
         self,
@@ -913,7 +916,8 @@ class DummyRAG:
         entity_text: str | None = None,
         entity_type: str | None = None,
         entity_merge_mode: str = "orthographic",
-    ) -> tuple[list[dict[str, Any]], str | None]:
+        view: FindingsFilter | None = None,
+    ) -> FindingsPage:
         """Stub paginated NER source iterator that slices ``ner_sources``."""
         from docint.utils.cursor import decode_cursor, encode_cursor
 
@@ -924,11 +928,12 @@ class DummyRAG:
             "entity_merge_mode": entity_merge_mode,
         }
         offset = int(decode_cursor(cursor).get("o") or 0)
-        rows = self.ner_sources
-        end = offset + max(1, int(limit))
-        page = rows[offset:end]
-        next_cursor = encode_cursor(end) if end < len(rows) else None
-        return page, next_cursor
+        page, end, total = page_findings(self.ner_sources, view or FindingsFilter(), offset=offset, limit=limit)
+        return FindingsPage(page, encode_cursor(end), total)
+
+    def facet_collection_ner_sources(self, *, view: FindingsFilter | None = None, **_: Any) -> dict[str, Any]:
+        """Stub facet counter over ``ner_sources``."""
+        return facet_findings(self.ner_sources, view or FindingsFilter())
 
     def _get_collection_ner_aggregate(self, **_: Any) -> dict[str, Any]:
         """Stub aggregate warm-up that returns an empty payload."""

@@ -1,11 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { entityKey, resolveEntityKey } from './entityKey'
-
-const AGGREGATE = [
-  { text: 'Acme Corp', type: 'ORG' },
-  { text: 'Africa', type: 'LOC' },
-  { text: 'Alice Weber', type: 'PER' }
-]
+import { entityFromKey, entityKey, entityLabelOf } from './entityKey'
 
 describe('entityKey', () => {
   it('builds the text::type shorthand the analysis screen indexes by', () => {
@@ -18,31 +12,23 @@ describe('entityKey', () => {
   })
 })
 
-describe('resolveEntityKey', () => {
-  it('returns the key unchanged when the aggregate holds it verbatim', () => {
-    expect(resolveEntityKey('Africa::LOC', AGGREGATE)).toBe('Africa::LOC')
+describe('entityFromKey', () => {
+  it('reads the surface and type back out of a key', () => {
+    expect(entityFromKey('Acme Corp::ORG')).toEqual({ text: 'Acme Corp', type: 'ORG', mentions: 0 })
   })
 
-  it('matches a differently-cased surface', () => {
-    // A chunk can carry "africa" while the orthographically merged aggregate
-    // lists "Africa" — the same entity under a different surface.
-    expect(resolveEntityKey('africa::LOC', AGGREGATE)).toBe('Africa::LOC')
+  it('splits at the last separator, since a name may hold one', () => {
+    expect(entityFromKey('std::vector::CODE')).toMatchObject({ text: 'std::vector', type: 'CODE' })
   })
 
-  it('matches a surface that differs only in punctuation or spacing', () => {
-    expect(resolveEntityKey('acme-corp::ORG', AGGREGATE)).toBe('Acme Corp::ORG')
+  it('returns null for a string that is no key', () => {
+    expect(entityFromKey('Acme Corp')).toBeNull()
   })
+})
 
-  it('does not match across entity types', () => {
-    expect(resolveEntityKey('Africa::ORG', AGGREGATE)).toBeNull()
-  })
-
-  it('returns null for an entity the aggregate does not hold', () => {
-    expect(resolveEntityKey('Bob Fischer::PER', AGGREGATE)).toBeNull()
-  })
-
-  it('returns null when there is no key or no aggregate', () => {
-    expect(resolveEntityKey(null, AGGREGATE)).toBeNull()
-    expect(resolveEntityKey('Africa::LOC', [])).toBeNull()
+describe('entityLabelOf', () => {
+  it('names an entity as the report snapshots do', () => {
+    expect(entityLabelOf({ text: 'Acme Corp', type: 'ORG' })).toBe('Acme Corp [ORG]')
+    expect(entityLabelOf({ text: 'Acme Corp', type: '' })).toBe('Acme Corp [Unlabeled]')
   })
 })

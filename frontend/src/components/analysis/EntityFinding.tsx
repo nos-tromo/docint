@@ -1,18 +1,28 @@
-import type { ReactNode } from 'react'
 import type { NerSourceRow } from '@/api/types'
 import { referenceMetadataPills, type MetadataPillItem } from '@/lib/referenceMetadata'
-import { highlightSegments } from '@/lib/highlight'
 import { AddToReportButton } from '@/components/report/AddToReportButton'
 import { useTranslatable } from '@/hooks/useTranslatable'
 import { useTranslationsStore } from '@/stores/translations'
 import { TranslateToggle } from '@/components/common/TranslateToggle'
-import { ClampedText } from '@/components/common/ClampedText'
+import { ClampedText, matchIsClamped } from '@/components/common/ClampedText'
+import { Highlighted } from '@/components/common/Highlighted'
 import { MetadataPills } from '@/components/common/MetadataPills'
 import { EvidenceThumbnail } from '@/components/common/EvidenceThumbnail'
 import { ImageTextParts } from '@/components/common/ImageTextParts'
 import { SourcePreviewAction } from '@/components/common/SourcePreviewAction'
 import { chunkTextOf, entityFindingSnapshot, hasImageParts, translatableTextOf } from '@/lib/reportSnapshots'
+import { cn } from '@/lib/cn'
 import { useT } from '@/i18n/LanguageContext'
+
+/**
+ * The table's columns, shared by the header row and every finding.
+ *
+ * Beside the entity list the table is narrow, so the metadata moves under the
+ * source there and the text keeps a readable width.
+ */
+export const ENTITY_FINDING_GRID =
+  'grid gap-x-3 grid-cols-[2rem_minmax(0,1fr)_minmax(0,1.7fr)_4.5rem] ' +
+  '@3xl:grid-cols-[2.5rem_minmax(9rem,0.9fr)_minmax(10rem,1.1fr)_minmax(12rem,2fr)_6rem]'
 
 interface Props {
   index: number
@@ -27,8 +37,8 @@ interface Props {
   // `entityLabel` becomes the report's entity column for this chunk.
   entityLabel?: string
   reportDedupeKeys?: Set<string>
-  /** Shared CSS grid template so every row aligns with the table header. */
-  gridTemplate: string
+  /** What was searched for in the findings, marked alongside the entity. */
+  searchTerm?: string
 }
 
 interface Mention {
@@ -70,21 +80,6 @@ function matchedMentions(source: NerSourceRow, terms: string[], typeLower?: stri
   return [...byKey.values()]
 }
 
-/** `text` with every mention of the picked entity marked. */
-function highlighted(text: string, terms: string[]): ReactNode {
-  return highlightSegments(text, terms).map((seg, i) =>
-    seg.highlight ? (
-      // eslint-disable-next-line @eslint-react/no-array-index-key
-      <mark key={i} className="bg-yellow-300 text-zinc-950 rounded px-0.5">
-        {seg.text}
-      </mark>
-    ) : (
-      // eslint-disable-next-line @eslint-react/no-array-index-key
-      <span key={i}>{seg.text}</span>
-    )
-  )
-}
-
 /**
  * One finding (chunk) rendered as a table row. Locator and reference-metadata
  * fields render as a curated pill list in a single "Metadata" cell (opaque IDs
@@ -100,9 +95,10 @@ export function EntityFinding({
   selectedTypeLower,
   entityLabel,
   reportDedupeKeys,
-  gridTemplate
+  searchTerm = ''
 }: Props) {
   const t = useT()
+  const marked = [...highlightTerms, searchTerm]
   const chunkText = chunkTextOf(source)
   const translatableText = translatableTextOf(source)
   // The shared store, not row state: the same translation must reach a
@@ -128,18 +124,22 @@ export function EntityFinding({
 
   return (
     <div
-      className="group grid items-start gap-3 border-b border-border px-3 py-2.5 text-sm hover:bg-muted/40"
-      style={{ gridTemplateColumns: gridTemplate }}
+      className={cn(
+        ENTITY_FINDING_GRID,
+        'group grid-rows-[auto_1fr] items-start gap-y-2 @3xl:grid-rows-none border-b border-border px-3 py-2.5 text-sm hover:bg-muted/40'
+      )}
       data-testid="entity-finding-row"
     >
       <div className="text-xs text-muted-foreground tabular-nums pt-0.5">{index}</div>
 
       <div className="min-w-0 space-y-1">
-        <div className="font-medium break-words">{source.filename || t('common.unknown_source')}</div>
-        {locParts.length > 0 && (
-          <div className="text-xs text-muted-foreground">{locParts.join(', ')}</div>
-        )}
-        <SourcePreviewAction fileHash={source.file_hash} filename={source.filename} />
+        <div className="font-medium break-words">
+          <Highlighted text={source.filename || t('common.unknown_source')} terms={[searchTerm]} />
+        </div>
+        <div className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+          {locParts.join(', ')}
+          <SourcePreviewAction fileHash={source.file_hash} filename={source.filename} />
+        </div>
         <EvidenceThumbnail
           imageId={source.image_id}
           fileHash={source.file_hash}
@@ -147,7 +147,7 @@ export function EntityFinding({
         />
       </div>
 
-      <div className="min-w-0 space-y-1.5">
+      <div className="min-w-0 space-y-1.5 [grid-area:2/2/3/3] @3xl:[grid-area:auto]">
         {pills.length > 0 ? (
           <MetadataPills items={pills} />
         ) : (
@@ -171,12 +171,13 @@ export function EntityFinding({
         )}
       </div>
 
-      <div className="min-w-0">
+      <div className="min-w-0 [grid-area:1/3/3/4] @3xl:[grid-area:auto]">
         {hasImageParts(source) ? (
           <ImageTextParts
             parts={source}
             ocrTranslation={translationState.translation}
-            renderText={(text) => highlighted(text, highlightTerms)}
+            renderText={(text) => <Highlighted text={text} terms={marked} />}
+            searchTerm={searchTerm}
           />
         ) : chunkText ? (
           <>
@@ -185,8 +186,11 @@ export function EntityFinding({
                 {t('common.translation')}
               </div>
             )}
-            <ClampedText length={(translationState.translation ?? chunkText).length}>
-              {translationState.translation ?? highlighted(chunkText, highlightTerms)}
+            <ClampedText
+              length={(translationState.translation ?? chunkText).length}
+              startExpanded={translationState.translation == null && matchIsClamped(chunkText, searchTerm)}
+            >
+              {translationState.translation ?? <Highlighted text={chunkText} terms={marked} />}
             </ClampedText>
           </>
         ) : (
@@ -200,7 +204,7 @@ export function EntityFinding({
         )}
       </div>
 
-      <div className="flex items-center justify-end gap-1">
+      <div className="flex items-center justify-end gap-1 [grid-area:1/4/2/5] @3xl:[grid-area:auto]">
         {translatableText && (
           <TranslateToggle
             shown={translationState.shown}

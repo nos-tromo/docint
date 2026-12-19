@@ -37,7 +37,8 @@ duplicate chunks a single entity drags in collapsed. The **Report Builder**
   - **"All" means every match, not the rows on screen.** The findings tables
     page in 50 rows at a time behind a "Load more", so the control walks the
     remaining pages itself before adding — a report built from whatever had
-    been scrolled into view would be a silent sample.
+    been scrolled into view would be a silent sample. A filter set on the
+    findings narrows the match, and the control then names how many it adds.
   - Above 100 findings it asks first, and it refuses a set larger than the
     deployment's cap (`REPORT_BATCH_MAX_ITEMS`, default 2000, advertised by
     `GET /config`) rather than adding a partial one; narrow the selection —

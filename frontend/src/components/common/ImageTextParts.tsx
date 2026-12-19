@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { ClampedText } from '@/components/common/ClampedText'
+import { ClampedText, matchIsClamped } from '@/components/common/ClampedText'
 import type { ImageParts } from '@/lib/reportSnapshots'
 import { useT } from '@/i18n/LanguageContext'
 
@@ -9,6 +9,8 @@ interface Props {
   ocrTranslation?: string | null
   /** Renders one part's text, e.g. with entity mentions highlighted. */
   renderText?: (text: string) => ReactNode
+  /** What was searched for: a part whose match the clamp would hide starts open. */
+  searchTerm?: string
 }
 
 const LABEL_CLASS = 'mb-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground'
@@ -18,7 +20,7 @@ const LABEL_CLASS = 'mb-1 text-[10px] font-medium uppercase tracking-wider text-
  * picture, then docint's description of it, then its tags. Run together they
  * read as one passage, and nothing says which words the picture itself says.
  */
-export function ImageTextParts({ parts, ocrTranslation, renderText = (text) => text }: Props) {
+export function ImageTextParts({ parts, ocrTranslation, renderText = (text) => text, searchTerm = '' }: Props) {
   const t = useT()
   const printed = (parts.ocr_text ?? '').trim()
   const description = (parts.image_description ?? '').trim()
@@ -35,7 +37,10 @@ export function ImageTextParts({ parts, ocrTranslation, renderText = (text) => t
             {translated ? `${t('common.image_text')} · ${t('common.translation')}` : t('common.image_text')}
           </dt>
           <dd>
-            <ClampedText length={(ocrTranslation ?? printed).length}>
+            <ClampedText
+              length={(ocrTranslation ?? printed).length}
+              startExpanded={!translated && matchIsClamped(printed, searchTerm)}
+            >
               {translated ? ocrTranslation : renderText(printed)}
             </ClampedText>
           </dd>
@@ -45,7 +50,9 @@ export function ImageTextParts({ parts, ocrTranslation, renderText = (text) => t
         <div>
           <dt className={LABEL_CLASS}>{t('common.image_description')}</dt>
           <dd>
-            <ClampedText length={description.length}>{renderText(description)}</ClampedText>
+            <ClampedText length={description.length} startExpanded={matchIsClamped(description, searchTerm)}>
+              {renderText(description)}
+            </ClampedText>
           </dd>
         </div>
       )}
