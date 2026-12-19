@@ -160,20 +160,40 @@ einem neuen Chat. Sie können die Seite währenddessen schließen.
 
 Unter **Analyse** stehen folgende Auswertungen zur Verfügung:
 
-- **Entitäten**: Wählen Sie eine **Entitätskategorie** und eine **Entität** aus,
-  um alle zugehörigen Textstellen anzuzeigen. Unter **Graph** sehen Sie, welche
-  Entitäten miteinander verbunden sind.
+- **Entitäten**: Wählen Sie in der Liste eine Entität aus, um alle zugehörigen
+  Textstellen anzuzeigen. Die Liste lässt sich durchsuchen, sortieren und auf
+  eine Kategorie eingrenzen. Unter **Graph** sehen Sie, welche Entitäten
+  miteinander verbunden sind.
 - **Hatespeech**: Hier finden Sie die markierten Textstellen mit Kategorie und
-  Begründung.
+  Begründung. Die Schaltflächen darüber zeigen, wie viele Funde es je Kategorie
+  gibt. Ein Klick darauf zeigt nur diese Kategorie.
 - **Zusammenfassung**: Über **Erstellen** oder **Aktualisieren** lassen Sie die
   Zusammenfassung neu schreiben. Das kann einige Minuten dauern.
 - **Themen**: Hier sehen Sie, welche Themen in der Sammlung vorkommen. **Im Chat
   fragen** öffnet einen neuen Chat, der nur das jeweilige Thema berücksichtigt.
 
-Bei **Entitäten** und **Hatespeech** finden Sie oberhalb der Funde die
-Funktionen **Alle Funde übersetzen**, **Alle Funde zum Bericht hinzufügen** und
-**CSV exportieren**. Sie gelten für sämtliche Funde, auch für noch nicht
-angezeigte.
+### Funde sichten
+
+Bei **Entitäten** und **Hatespeech** stehen die Funde nach Dokumenten geordnet.
+Klicken Sie auf ein Dokument, um seine Funde auf- oder zuzuklappen. Möchten Sie
+alle Funde in einer gemeinsamen Liste sehen, schalten Sie **Nach Dokument
+gruppieren** aus.
+
+So grenzen Sie die Funde ein:
+
+- **Funde durchsuchen**: Sucht im Text, im Dateinamen und in den Angaben zum
+  Autor, bei **Hatespeech** auch in der Begründung. Treffer werden im Text
+  hervorgehoben.
+- **Alle Dokumente**: Hier wählen Sie ein einzelnes Dokument aus.
+- **Hinzugefügte ausblenden**: Blendet Funde aus, die schon im ausgewählten
+  Bericht stehen. So sehen Sie, was noch zu sichten ist.
+- **Filter zurücksetzen**: Zeigt wieder alle Funde.
+
+Oberhalb der Funde finden Sie außerdem die Funktionen **Alle Funde übersetzen**,
+**Alle Funde zum Bericht hinzufügen** und **CSV exportieren**. Sie gelten für
+sämtliche Funde, auch für noch nicht angezeigte. Haben Sie die Funde
+eingegrenzt, gelten sie nur für die gefilterten Funde. Die Beschriftung nennt
+dann deren Anzahl.
 
 ## Berichte zusammenstellen
 

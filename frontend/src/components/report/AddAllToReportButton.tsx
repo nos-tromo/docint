@@ -44,6 +44,8 @@ interface Props<Row> {
   labels?: Partial<AddAllLabels>
   /** Holds the button off while what it would add is still changing. */
   disabled?: boolean
+  /** How many findings a filter narrows "all" to; leave it out while nothing does. */
+  filteredCount?: number
 }
 
 /**
@@ -66,7 +68,8 @@ export function AddAllToReportButton<Row>({
   className,
   messageTarget,
   labels,
-  disabled
+  disabled,
+  filteredCount
 }: Props<Row>) {
   const t = useT()
   const copy = { ...FINDINGS_LABELS, ...labels }
@@ -88,8 +91,9 @@ export function AddAllToReportButton<Row>({
   else if (failed) message = t(copy.failed)
   else if (status === 'cancelled') message = t('report.add_all_cancelled')
   else if (status === 'done') {
-    if (added === 0 && updated === 0 && skipped > 0) message = t(copy.none)
-    else if (updated > 0) message = t('report.add_all_done_updated', { added, updated, skipped })
+    if (added === 0 && updated === 0 && skipped > 0) {
+      message = t(filteredCount === undefined ? copy.none : 'report.add_filtered_none')
+    } else if (updated > 0) message = t('report.add_all_done_updated', { added, updated, skipped })
     else message = t('report.add_all_done', { added, skipped })
   }
 
@@ -108,7 +112,13 @@ export function AddAllToReportButton<Row>({
       {messageTarget === undefined ? statusLine : messageTarget && statusLine && createPortal(statusLine, messageTarget)}
       <IconButton
         icon={failed ? <WarningIcon /> : <CheckAllIcon />}
-        label={failed ? t('report.retry') : t(copy.action)}
+        label={
+          failed
+            ? t('report.retry')
+            : filteredCount === undefined
+              ? t(copy.action)
+              : t('report.add_filtered', { count: filteredCount })
+        }
         hint={busy ? t(copy.busy) : undefined}
         variant={failed ? 'danger' : 'ghost'}
         busy={busy}

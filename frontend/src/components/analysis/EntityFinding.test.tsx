@@ -11,8 +11,6 @@ import { clearAllPurposes, setPurpose } from '@infra/ui'
 import { PURPOSE_SCOPE } from '@/api/client'
 import { captureDownloads, fileResponse } from '@/test/downloads'
 
-const GRID = '2.5rem 1fr 1fr 2fr 6rem'
-
 beforeEach(() => {
   useUiStore.setState({
     selectedCollection: 'test-collection',
@@ -45,7 +43,6 @@ describe('EntityFinding', () => {
           source={source}
           highlightTerms={['fox']}
           selectedTypeLower="animal"
-          gridTemplate={GRID}
         />
       </QueryClientProvider>
     )
@@ -88,7 +85,6 @@ describe('EntityFinding', () => {
           source={source}
           highlightTerms={['Berlin']}
           selectedTypeLower="loc"
-          gridTemplate={GRID}
         />
       </QueryClientProvider>
     )
@@ -117,7 +113,6 @@ describe('EntityFinding', () => {
           }}
           highlightTerms={['Berlin']}
           selectedTypeLower="loc"
-          gridTemplate={GRID}
         />
       </QueryClientProvider>
     )
@@ -134,7 +129,6 @@ describe('EntityFinding', () => {
           index={1}
           source={{ chunk_id: 'c', filename: 'a.pdf', file_hash: 'hash', chunk_text: 't', entities: [] }}
           highlightTerms={[]}
-          gridTemplate={GRID}
         />
       </QueryClientProvider>
     )
@@ -154,7 +148,6 @@ describe('EntityFinding', () => {
           index={1}
           source={{ chunk_id: 'c', filename: 'a.pdf', chunk_text: 't', entities: [] }}
           highlightTerms={[]}
-          gridTemplate={GRID}
         />
       </QueryClientProvider>
     )
@@ -169,7 +162,6 @@ describe('EntityFinding', () => {
           index={1}
           source={{ chunk_id: 'c', filename: 'a.pdf', chunk_text: 'x'.repeat(300), entities: [] }}
           highlightTerms={[]}
-          gridTemplate={GRID}
         />
       </QueryClientProvider>
     )
@@ -187,7 +179,6 @@ describe('EntityFinding', () => {
           highlightTerms={[]}
           entityLabel="fox [ANIMAL]"
           reportDedupeKeys={new Set()}
-          gridTemplate={GRID}
         />
       </QueryClientProvider>
     )
@@ -212,7 +203,6 @@ describe('EntityFinding', () => {
           index={1}
           source={{ chunk_id: 'c', filename: 'a.pdf', chunk_text: 'Original chunk text.', entities: [] }}
           highlightTerms={[]}
-          gridTemplate={GRID}
         />
       </QueryClientProvider>
     )
@@ -249,7 +239,6 @@ describe('EntityFinding', () => {
           index={1}
           source={{ chunk_id: 'c', filename: 'a.pdf', chunk_text: 'Already English text.', entities: [] }}
           highlightTerms={[]}
-          gridTemplate={GRID}
         />
       </QueryClientProvider>
     )
@@ -290,7 +279,6 @@ it('breaks unbreakable metadata values instead of overflowing the column', () =>
         }
         highlightTerms={[]}
         selectedTypeLower=""
-        gridTemplate="1fr"
       />
     </QueryClientProvider>
   )
@@ -322,7 +310,6 @@ describe('EntityFinding — evidence thumbnail', () => {
           source={source}
           highlightTerms={[]}
           selectedTypeLower=""
-          gridTemplate={GRID}
         />
       </QueryClientProvider>
     )
@@ -452,7 +439,7 @@ describe('EntityFinding — image parts', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
     return render(
       <QueryClientProvider client={qc}>
-        <EntityFinding index={1} source={source} highlightTerms={['acme']} gridTemplate={GRID} />
+        <EntityFinding index={1} source={source} highlightTerms={['acme']} />
       </QueryClientProvider>
     )
   }

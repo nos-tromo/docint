@@ -17,6 +17,8 @@ interface Props<Row> {
    * line under it, since a long message beside the icon would widen the row.
    */
   messageTarget?: HTMLElement | null
+  /** How many findings a filter narrows "all" to; leave it out while nothing does. */
+  filteredCount?: number
 }
 
 /**
@@ -24,7 +26,14 @@ interface Props<Row> {
  * counterpart of the per-row Translate toggle. It knows nothing about entities
  * vs. hate speech: the section hands it the walk and text derivation.
  */
-export function TranslateAllButton<Row>({ fetchAll, textOf, hasRows, className, messageTarget }: Props<Row>) {
+export function TranslateAllButton<Row>({
+  fetchAll,
+  textOf,
+  hasRows,
+  className,
+  messageTarget,
+  filteredCount
+}: Props<Row>) {
   const t = useT()
   const { run, stop, status, cap, total, done, failed, skipped, same, processed } = useTranslateAll<Row>({
     fetchAll,
@@ -41,8 +50,9 @@ export function TranslateAllButton<Row>({ fetchAll, textOf, hasRows, className, 
   else if (isFailed) message = t('common.translate_all_failed')
   else if (status === 'stopped') message = t('common.translate_all_stopped', { processed, total })
   else if (status === 'done') {
-    if (total === 0) message = t('common.translate_all_none')
-    else if (failed > 0) message = t('common.translate_all_done_failed', { done, failed, same })
+    if (total === 0) {
+      message = t(filteredCount === undefined ? 'common.translate_all_none' : 'common.translate_filtered_none')
+    } else if (failed > 0) message = t('common.translate_all_done_failed', { done, failed, same })
     else message = t('common.translate_all_done', { done, same, skipped })
   }
 
@@ -68,7 +78,9 @@ export function TranslateAllButton<Row>({ fetchAll, textOf, hasRows, className, 
             ? t('common.translate_all_stop')
             : isFailed
               ? t('common.translate_all_retry')
-              : t('common.translate_all')
+              : filteredCount === undefined
+                ? t('common.translate_all')
+                : t('common.translate_filtered', { count: filteredCount })
         }
         hint={status === 'fetching' ? t('common.translate_all_busy') : undefined}
         variant={isFailed ? 'danger' : 'ghost'}

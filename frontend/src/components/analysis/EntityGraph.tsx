@@ -121,8 +121,8 @@ export function EntityGraph({
   const [graphSelection, setGraphSelection] = useState<string[]>([])
 
   // The key corresponding to the last id in `graphSelection` (or null when
-  // empty) — used to tell an external `selectedKey` change (EntitySelect
-  // dropdown, a findings-table pick) apart from one the graph itself just
+  // empty) — used to tell an external `selectedKey` change (the
+  // entity list, a chat entity pill) apart from one the graph itself just
   // caused via `onSelectEntity`.
   const graphSelectionKey = useMemo(() => {
     if (graphSelection.length === 0) return null

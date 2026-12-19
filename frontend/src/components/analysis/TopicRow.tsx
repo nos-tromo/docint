@@ -2,7 +2,6 @@ import { useId, type ReactNode } from 'react'
 import { Badge, Button, DisclosureButton } from '@infra/ui'
 import type { TopicSummary } from '@/api/topics'
 import type { Source } from '@/api/types'
-import { describeError } from '@/api/errorMessage'
 import { ClampedText } from '@/components/common/ClampedText'
 import { useTopicChunks, useTopicDocuments, useTopicEvidence } from '@/hooks/useTopics'
 import { formatDate } from '@/lib/formatDate'
@@ -10,6 +9,7 @@ import { sourceLabel } from '@/lib/sourceLabel'
 import { useLang, useT } from '@/i18n/LanguageContext'
 import type { Lang, Strings } from '@/i18n'
 import { LoadMore } from '@/components/common/LoadMore'
+import { ReadError } from '@/components/common/ReadError'
 
 /** Keywords a row shows; the CSV carries them all. */
 const ROW_KEYWORDS = 5
@@ -69,17 +69,6 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 /** A section's state line: loading, or nothing to list. */
 function Muted({ children }: { children: ReactNode }) {
   return <p className="text-sm text-muted-foreground">{children}</p>
-}
-
-/** A read that failed, in catalog words: the backend's own message is never shown. */
-function ReadError({ error }: { error: unknown }) {
-  const t = useT()
-  const described = describeError(error)
-  return (
-    <p role="alert" className="text-sm text-danger">
-      {t(described.key, described.vars)}
-    </p>
-  )
 }
 
 /** One passage: where it comes from, then its text. */
