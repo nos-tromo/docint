@@ -312,7 +312,7 @@ one is stated, and it is recorded, but they are not refused without one.
 | `POST /sessions/question-runs` | `query` + `ai_call` (the job, per question) | yes | `apiPost` |
 | `POST /search`, `GET /search/chunk` | `query` | yes | `apiPost`, `apiGet` |
 | `GET` / `POST /summarize` | `query` (+ `modify`, `ai_call`) | yes | `apiGetOrNull`, `apiPost` |
-| `GET /collections/ner/stats`, `/ner/sources`, `/ner/graph`, `GET /collections/hate-speech`, `GET /collections/documents` | `query` | yes | `apiGet` |
+| `GET /collections/ner/stats`, `/ner/search`, `/ner/sources`, `/ner/sources/facets`, `/ner/graph`, `GET /collections/hate-speech` and its `/facets`, `GET /collections/documents` | `query` | yes | `apiGet` |
 | `GET /collections/{name}/topics` and its `/evidence`, `/documents`, `/chunks` | `query` | yes | `apiGet`, `apiGetOrNull` |
 | `GET /sessions/list`, `GET /sessions/{id}/history`, `GET /sessions/{id}/analyses/{id}` | `query` | yes | `apiGet` |
 | `GET /reports`, `GET /reports/unassigned`, `GET /reports/{id}` | `query` | yes | `apiGet` |
@@ -386,19 +386,21 @@ ends ([Background jobs](#background-jobs)).
 | `GET /summarize` | `query` `summary.read` (+ `summary.validate`) | As above; a `204` miss returns nothing and records nothing. |
 | `GET /collections/ner` | `query` `ner.sources_all` | `chunk`: every NER-bearing source. Criteria `refresh`. |
 | `GET /collections/ner/stats` | `query` `ner.stats` | `entity`: the ranked entities. Criteria `top_k`, `min_mentions`, `entity_type`, `include_relations`, `entity_merge_mode`. |
-| `GET /collections/ner/search` | `query` `ner.search` | `entity`: the matches. Criteria `q`, `entity_type`, `limit`, `entity_merge_mode`. |
+| `GET /collections/ner/search` | `query` `ner.search` | `entity`: the matches. Criteria `q`, `entity_type`, `entity_key`, `limit`, `sort`, `page`, `entity_merge_mode`. |
 | `GET /collections/ner/graph` | `query` `ner.graph` | `entity`: the graph's nodes. Criteria `top_k_nodes`, `min_edge_weight`, `entity_merge_mode`. |
-| `GET /collections/ner/sources` | `query` `ner.sources` | `chunk`: the page's rows. Criteria `entity_key`, `entity_text`, `entity_type`, `entity_merge_mode`, `limit`, `page`. |
+| `GET /collections/ner/sources` | `query` `ner.sources` | `chunk`: the page's rows. Criteria `entity_key`, `entity_text`, `entity_type`, `entity_merge_mode`, `limit`, `page`, `q`, `document`, `sort`, `report_id`, `hide_in_report`. |
+| `GET /collections/ner/sources/facets` | `query` `ner.source_facets` | `document`: the documents counted. Criteria `entity_key`, `entity_text`, `entity_type`, `entity_merge_mode`, `q`, `document`, `sort`, `report_id`, `hide_in_report`. |
 | `POST /collections/ner/warm` | — | Fills a cache and returns nothing. |
-| `GET /collections/hate-speech` | `query` `hate_speech.list` | `chunk`: the findings returned. Criteria `category`, `min_confidence`, `limit`, `page`. |
+| `GET /collections/hate-speech` | `query` `hate_speech.list` | `chunk`: the findings returned. Criteria `category`, `min_confidence`, `limit`, `page`, `q`, `document`, `sort`, `report_id`, `hide_in_report`. |
+| `GET /collections/hate-speech/facets` | `query` `hate_speech.facets` | `document`: the documents counted. Criteria `category`, `q`, `document`, `sort`, `report_id`, `hide_in_report`. |
 | `POST /collections/entities/resolve` | `combine` `entities.resolve` + transfers | `entity`, count = entities touched; criteria `processed`, `minted`, `attached`, `skipped`. Transfers `entities.resolve.embed` / `.tiebreak` beneath it. |
 | `GET /collections/documents` | `query` `documents.list` | `document`: the rows returned. Criteria `limit`, `page`. |
 | `GET /collections/documents/count` | — | A count. |
 | `GET /collections/documents/summary` | — | Totals and type breakdowns; no names. |
 | `GET /collections/{name}/export/documents.csv` | `disclose` `export.documents_csv`, `download:csv` | `document`. |
 | `GET /collections/{name}/export/entities.csv` | `disclose` `export.entities_csv`, `download:csv` | `entity`. Criteria `top_k`, `min_mentions`, `entity_type`, `entity_merge_mode`. |
-| `GET /collections/{name}/export/ner-sources.csv` | `disclose` `export.ner_sources_csv`, `download:csv` | `chunk`. Criteria `entity_text`, `entity_type`, `entity_merge_mode`. |
-| `GET /collections/{name}/export/hate-speech.csv` | `disclose` `export.hate_speech_csv`, `download:csv` | `chunk`. Criteria `category`, `min_confidence`. |
+| `GET /collections/{name}/export/ner-sources.csv` | `disclose` `export.ner_sources_csv`, `download:csv` | `chunk`. Criteria `entity_text`, `entity_type`, `entity_merge_mode`, `q`, `document`, `sort`, `report_id`, `hide_in_report`. |
+| `GET /collections/{name}/export/hate-speech.csv` | `disclose` `export.hate_speech_csv`, `download:csv` | `chunk`. Criteria `category`, `min_confidence`, `q`, `document`, `sort`, `report_id`, `hide_in_report`. |
 | `POST /collections/{name}/extracts` | queues an extract build | The build records `disclose` `extract.build`, `file:extract`, when the archive is stored. |
 | `GET /collections/{name}/extracts` | — | The store's records: ids, counts and file names, no content. |
 | `GET /collections/{name}/extracts/{extract_id}/download` | `disclose` `extract.download`, `download:zip` | `extract` [id]; criteria `source`, `counts`. |
