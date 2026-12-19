@@ -6192,12 +6192,12 @@ def test_iter_collection_ner_sources_resolved_includes_sibling_aliases(
         },
     )
 
-    resolved_page, _ = rag.iter_collection_ner_sources(
+    resolved_page, _, _ = rag.iter_collection_ner_sources(
         entity_text="US", entity_type="loc", entity_merge_mode="resolved", limit=50
     )
     assert {s["chunk_id"] for s in resolved_page} == {"c1", "c2"}
 
-    ortho_page, _ = rag.iter_collection_ner_sources(
+    ortho_page, _, _ = rag.iter_collection_ner_sources(
         entity_text="US", entity_type="loc", entity_merge_mode="orthographic", limit=50
     )
     assert {s["chunk_id"] for s in ortho_page} == {"c1"}

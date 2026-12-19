@@ -17,6 +17,10 @@ from typing import Any, Literal
 from docint.core.entities.resolution import normalize_surface
 
 EntityMergeMode = Literal["orthographic", "exact", "resolved"]
+EntitySort = Literal["mentions", "name", "documents"]
+
+#: Longest typed query checked against the entities' acronyms.
+_MAX_ACRONYM_LENGTH = 10
 
 _LOOKUP_TOKEN_RE = re.compile(r"[A-Za-z0-9]+")
 _ACRONYM_STOPWORDS = {
@@ -882,6 +886,174 @@ def search_entities(
         }
         for row in rows[: max(1, int(limit))]
     ]
+
+
+def _entity_listing_row(row: dict[str, Any]) -> dict[str, Any]:
+    """Return an aggregate entity as a list shows it.
+
+    Args:
+        row (dict[str, Any]): An ``entities`` row of :func:`aggregate_ner_sources`.
+
+    Returns:
+        dict[str, Any]: Name, type, counts and variants.
+    """
+    return {
+        "text": row.get("text"),
+        "type": row.get("type"),
+        "mentions": int(row.get("mentions", 0) or 0),
+        "best_score": row.get("best_score"),
+        "source_count": int(row.get("source_count", 0) or 0),
+        "variant_count": int(row.get("variant_count", 0) or 0),
+        "variants": list(row.get("variants") or []),
+    }
+
+
+def _surfaces(row: dict[str, Any]) -> list[str]:
+    """Return every form an aggregate entity is written in, its name first.
+
+    Args:
+        row (dict[str, Any]): An aggregate entity row.
+
+    Returns:
+        list[str]: The name, then the variants.
+    """
+    return [str(row.get("text") or ""), *(str(v.get("text") or "") for v in row.get("variants") or [])]
+
+
+def _letters_and_digits(text: str) -> str:
+    """Fold case and drop everything but letters and digits, in any script.
+
+    Args:
+        text (str): A surface form or query.
+
+    Returns:
+        str: The compact form.
+    """
+    return "".join(char for char in text.casefold() if char.isalnum())
+
+
+def _listing_match(row: dict[str, Any], query: str) -> int | None:
+    """Rank how a typed query matches an entity, for narrowing a list.
+
+    Unlike :func:`match_entity_text`, an entity whose name merely occurs *in*
+    the query does not match: while a reader is typing, that would put every
+    short name above the ones they mean.
+
+    Args:
+        row (dict[str, Any]): An aggregate entity row.
+        query (str): The query, not blank.
+
+    Returns:
+        int | None: ``0`` for the name itself or its acronym, ``1`` for a part
+        of it, ``None`` without a match.
+    """
+    needle = query.casefold()
+    compact = _letters_and_digits(query)
+    may_be_acronym = needle.isalnum() and 2 <= len(needle) <= _MAX_ACRONYM_LENGTH
+    partial = False
+    for surface in _surfaces(row):
+        folded = surface.casefold()
+        compact_surface = _letters_and_digits(surface)
+        if needle == folded or (compact and compact == compact_surface):
+            return 0
+        if may_be_acronym and " " in surface and needle in _entity_aliases(surface):
+            return 0
+        if needle in folded or (len(compact) >= 3 and compact in compact_surface):
+            partial = True
+    return 1 if partial else None
+
+
+def list_entities(
+    aggregate: dict[str, Any],
+    *,
+    q: str = "",
+    entity_type: str | None = None,
+    sort: EntitySort = "mentions",
+    offset: int = 0,
+    limit: int = 100,
+) -> tuple[list[dict[str, Any]], int | None, int, list[dict[str, Any]]]:
+    """Return one page of the aggregate's entities, with counts.
+
+    Args:
+        aggregate (dict[str, Any]): Aggregated NER payload from ``aggregate_ner_sources``.
+        q (str): Text an entity's name or one of its variants must match;
+            entities named exactly that come first.
+        entity_type (str | None): Optional case-insensitive type filter.
+        sort (EntitySort): Row order; ties are ordered by name.
+        offset (int): Where the page starts.
+        limit (int): Most rows to return.
+
+    Returns:
+        tuple[list[dict[str, Any]], int | None, int, list[dict[str, Any]]]: The
+        rows, the next page's offset (``None`` at the end), the number of
+        matches, and the matches of *q* per type regardless of *entity_type*.
+    """
+    query = " ".join(str(q or "").split())
+    matches: list[tuple[int, dict[str, Any]]] = []
+    for row in aggregate.get("entities") or []:
+        if not str(row.get("text") or "").strip():
+            continue
+        rank = _listing_match(row, query) if query else 0
+        if rank is not None:
+            matches.append((rank, row))
+
+    per_type: dict[str, int] = {}
+    for _, row in matches:
+        label = str(row.get("type") or "Unlabeled")
+        per_type[label] = per_type.get(label, 0) + 1
+    types = [
+        {"type": label, "count": count}
+        for label, count in sorted(per_type.items(), key=lambda item: (-item[1], item[0].lower()))
+    ]
+
+    wanted = str(entity_type or "").strip().lower()
+    if wanted:
+        matches = [match for match in matches if str(match[1].get("type") or "Unlabeled").lower() == wanted]
+
+    count_key = {"mentions": "mentions", "documents": "source_count"}.get(sort)
+
+    def order(match: tuple[int, dict[str, Any]]) -> tuple[int, int, str, str]:
+        rank, row = match
+        count = int(row.get(count_key, 0) or 0) if count_key else 0
+        return (rank, -count, str(row.get("text") or "").casefold(), str(row.get("type") or ""))
+
+    matches.sort(key=order)
+    end = offset + limit
+    page = [_entity_listing_row(row) for _, row in matches[offset:end]]
+    return page, end if end < len(matches) else None, len(matches), types
+
+
+def find_entity(aggregate: dict[str, Any], entity_key: str) -> dict[str, Any] | None:
+    """Return the entity a ``"<text>::<type>"`` key names under any of its surfaces.
+
+    Tries the name as written, then ignoring case, then ignoring everything but
+    letters and digits; at each step an entity's own name wins over a variant.
+
+    Args:
+        aggregate (dict[str, Any]): Aggregated NER payload from ``aggregate_ner_sources``.
+        entity_key (str): The key, as the SPA builds it from a mention.
+
+    Returns:
+        dict[str, Any] | None: The entity, ``None`` when there is none.
+    """
+    text, separator, entity_type = str(entity_key or "").rpartition("::")
+    if not separator or not text.strip():
+        return None
+    wanted_type = (entity_type.strip() or "Unlabeled").lower()
+    rows = [
+        row for row in aggregate.get("entities") or [] if str(row.get("type") or "Unlabeled").lower() == wanted_type
+    ]
+    for form in (str.strip, str.casefold, _letters_and_digits):
+        wanted = form(text)
+        if not wanted:
+            continue
+        for row in rows:
+            if form(str(row.get("text") or "")) == wanted:
+                return _entity_listing_row(row)
+        for row in rows:
+            if any(form(surface) == wanted for surface in _surfaces(row)):
+                return _entity_listing_row(row)
+    return None
 
 
 def build_entity_graph(
