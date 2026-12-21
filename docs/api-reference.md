@@ -843,6 +843,7 @@ The facets answer:
 {
   "total": 412,
   "matched": 37,
+  "in_report": 5,
   "categories": [{"category": "religion", "count": 30}, {"category": "gender", "count": 21}],
   "documents": [{"key": "<file_hash>", "file_hash": "<file_hash>", "filename": "letter.pdf", "count": 12, "in_report": 3}],
   "documents_total": 9
@@ -850,7 +851,9 @@ The facets answer:
 ```
 
 `total` counts the findings before any of these parameters, `matched` those they
-leave. Each breakdown ignores its own parameter and keeps the others, so the
+leave. `in_report` counts the findings these parameters match that the report of
+`report_id` holds, whether `hide_in_report` leaves them out or not, and is `0`
+without a report. Each breakdown ignores its own parameter and keeps the others, so the
 categories above still list what choosing another one would show. `categories`
 stays empty for entity findings. `documents` is cut at 1000, most findings
 first; `documents_total` counts them all.

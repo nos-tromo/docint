@@ -22,10 +22,18 @@ import { entityFromKey, entityKey } from '@/lib/entityKey'
 import type { FindingsFilter } from '@/lib/findings'
 import { ENTITY_MERGE_MODE, type NerEntityRow } from '@/api/types'
 import { cn } from '@/lib/cn'
+import type { Strings } from '@/i18n'
 import { useT } from '@/i18n/LanguageContext'
 
 const TAB_IDS = ['ner', 'hate', 'summary', 'topics'] as const
 type Tab = (typeof TAB_IDS)[number]
+
+const TAB_CAPTION: Record<Tab, keyof Strings> = {
+  ner: 'analysis.caption_ner',
+  hate: 'analysis.caption_hate',
+  summary: 'analysis.caption_summary',
+  topics: 'analysis.caption_topics'
+}
 
 const NER_VIEW_IDS = ['table', 'graph'] as const
 type NerView = (typeof NER_VIEW_IDS)[number]
@@ -120,10 +128,15 @@ export function Analysis() {
   // A key can arrive from outside this screen — a chat entity pill, a graph
   // click — built from a raw chunk surface, while the list is merged. The
   // server says which entity it names; the key is then rewritten to that
-  // entity's own, so the list marks it. A key it cannot place is left alone.
+  // entity's own, so the list marks it. A key it cannot place — an entity gone
+  // since the collection was ingested anew — is dropped, and the list chooses.
   const { data: foundEntity } = useEntity(selectedEntityKey)
   useEffect(() => {
-    if (!selectedEntityKey || !foundEntity) return
+    if (!selectedEntityKey || foundEntity === undefined) return
+    if (foundEntity === null) {
+      setEntity(null, collection)
+      return
+    }
     const canonical = entityKey(foundEntity.text, foundEntity.type)
     if (canonical === selectedEntityKey) return
     rememberEntity(canonical, foundEntity)
@@ -197,7 +210,7 @@ export function Analysis() {
     topics: t('analysis.tab_topics')
   }
   const nerViewLabel: Record<NerView, string> = {
-    table: t('entities.view_table'),
+    table: t('entities.view_list'),
     graph: t('entities.view_graph')
   }
 
@@ -230,7 +243,7 @@ export function Analysis() {
             (activeTab === 'ner' ? '@4xl:h-full @4xl:min-h-[40rem]' : 'h-full min-h-[56rem] @3xl:min-h-[40rem]')
         )}
       >
-        <PageHeader title={t('analysis.title')} caption={t('analysis.caption')} />
+        <PageHeader title={t('analysis.title')} caption={t(TAB_CAPTION[activeTab])} />
         <nav className="border-b border-border">
           {/* Scrolls rather than wraps, which would float a row's underline; the strip
               rather than each tab overlaps the border, so the scroll box clips no tab. */}
@@ -253,75 +266,77 @@ export function Analysis() {
             ))}
           </div>
         </nav>
-        {activeTab === 'ner' && (
-          <div className="flex min-h-0 flex-1 flex-col gap-3">
-            {collection && (
-              // Full width, halves: the two views are peers, and the pair now
-              // spans exactly the findings table below it — which is simply
-              // 100% of this column, so `w-full` lands flush by construction.
-              // The wrapper this used to sit in had one child and a
-              // `justify-between` left over from whatever once sat beside it.
+        {activeTab === 'ner' &&
+          (!collection ? (
+            <p className="text-sm text-muted-foreground">{t('entities.select_collection')}</p>
+          ) : (
+            // Side by side where both fit; else the list on top, shorter.
+            <div className={cn('flex min-h-0 flex-1 flex-col gap-4', nerView === 'table' && '@4xl:flex-row')}>
               <div
-                role="group"
-                aria-label={t('entities.view_group_aria')}
-                className="flex w-full shrink-0 overflow-hidden rounded-md border border-border text-sm"
+                className={cn(
+                  'flex shrink-0 flex-col gap-2 @4xl:w-72 @6xl:w-80',
+                  nerView === 'table' && 'max-h-96 @4xl:max-h-none'
+                )}
               >
-                {NER_VIEW_IDS.map((v) => (
-                  <button
-                    key={v}
-                    type="button"
-                    aria-pressed={nerView === v}
-                    onClick={() => setNerView(v)}
-                    className={cn(
-                      'flex-1 px-3 py-1.5 text-center transition-colors',
-                      nerView === v
-                        ? 'bg-muted text-foreground'
-                        : 'text-muted-foreground hover:text-foreground'
-                    )}
-                  >
-                    {nerViewLabel[v]}
-                  </button>
-                ))}
+                {/* Heads the column that picks an entity, and stays put when the graph replaces the list. */}
+                <div
+                  role="group"
+                  aria-label={t('entities.view_group_aria')}
+                  className="flex shrink-0 overflow-hidden rounded-md border border-border text-sm"
+                >
+                  {NER_VIEW_IDS.map((v) => (
+                    <button
+                      key={v}
+                      type="button"
+                      aria-pressed={nerView === v}
+                      onClick={() => setNerView(v)}
+                      className={cn(
+                        'flex-1 px-3 py-1.5 text-center transition-colors',
+                        nerView === v ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground'
+                      )}
+                    >
+                      {nerViewLabel[v]}
+                    </button>
+                  ))}
+                </div>
+                {nerView === 'table' && (
+                  <EntityList
+                    key={filterScope}
+                    className="min-h-0 flex-1"
+                    selectedKey={selectedEntityKey}
+                    onSelect={selectListedEntity}
+                    filter={filters.entities}
+                    onFilterChange={(patch) => setFilter(filterScope, 'entities', patch)}
+                    sort={entitySort}
+                    onSortChange={setEntitySort}
+                    reportCounts={reportCounts}
+                  />
+                )}
               </div>
-            )}
-            {!collection ? (
-              <p className="text-sm text-muted-foreground">{t('entities.select_collection')}</p>
-            ) : nerView === 'table' ? (
-              // Side by side where both fit; else the list on top, shorter.
-              <div className="flex min-h-0 flex-1 flex-col gap-4 @4xl:flex-row">
-                <EntityList
-                  key={filterScope}
-                  className="max-h-96 shrink-0 @4xl:max-h-none @4xl:w-72 @6xl:w-80"
-                  selectedKey={selectedEntityKey}
-                  onSelect={selectListedEntity}
-                  filter={filters.entities}
-                  onFilterChange={(patch) => setFilter(filterScope, 'entities', patch)}
-                  sort={entitySort}
-                  onSortChange={setEntitySort}
-                  reportCounts={reportCounts}
-                />
-                {selectedEntity && entityFindings('h-[44rem] min-w-0 @4xl:h-auto @4xl:flex-1')}
-              </div>
-            ) : (
-              <div className="space-y-4">
-                <EntityGraph
-                  nodes={graph.data?.nodes ?? []}
-                  edges={graph.data?.edges ?? []}
-                  selectedKey={selectedEntityKey}
-                  onSelectEntity={setSelectedEntityKey}
-                  keyForNode={entityKeyOf}
-                  isLoading={graph.isLoading}
-                  nodeCount={effectiveTopK}
-                  nodeCountMax={graphMax}
-                  onNodeCountChange={setGraphTopK}
-                  onResetNodeCount={resetGraphTopK}
-                  exportName={collection ?? undefined}
-                />
-                {entityFindings('max-h-[80vh]')}
-              </div>
-            )}
-          </div>
-        )}
+              {nerView === 'table' ? (
+                // Nothing chosen while the list is narrowed: it no longer chooses by itself, so say what to do.
+                (selectedEntity || filters.entities.q || filters.entities.type) &&
+                entityFindings('h-[44rem] min-w-0 @4xl:h-auto @4xl:flex-1')
+              ) : (
+                <div className="space-y-4">
+                  <EntityGraph
+                    nodes={graph.data?.nodes ?? []}
+                    edges={graph.data?.edges ?? []}
+                    selectedKey={selectedEntityKey}
+                    onSelectEntity={setSelectedEntityKey}
+                    keyForNode={entityKeyOf}
+                    isLoading={graph.isLoading}
+                    nodeCount={effectiveTopK}
+                    nodeCountMax={graphMax}
+                    onNodeCountChange={setGraphTopK}
+                    onResetNodeCount={resetGraphTopK}
+                    exportName={collection ?? undefined}
+                  />
+                  {entityFindings('max-h-[80vh]')}
+                </div>
+              )}
+            </div>
+          ))}
         {activeTab === 'hate' &&
           (collection ? (
             <HateSpeechTable

@@ -39,11 +39,11 @@ export function findingsServer(
       const prefix = isHate ? 'hate:' : 'entity:'
       const all = ((isHate ? data.hate : data.findings) ?? []) as Row[]
       const held = (row: Row) => data.inReport?.has(`${prefix}${row.chunk_id}`) ?? false
-      const keep = (row: Row, except?: 'document' | 'category') =>
+      const keep = (row: Row, except?: 'document' | 'category' | 'report') =>
         (!q || `${row.chunk_text} ${row.reason} ${row.filename}`.toLowerCase().includes(q)) &&
         (except === 'document' || !params.get('document') || documentKeyOf(row) === params.get('document')) &&
         (except === 'category' || !params.get('category') || row.category === params.get('category')) &&
-        (params.get('hide_in_report') !== 'true' || !held(row))
+        (except === 'report' || params.get('hide_in_report') !== 'true' || !held(row))
       const matched = all.filter((row) => keep(row))
       if (!pathname.endsWith('/facets')) {
         const { slice, ...rest } = page(matched, params)
@@ -70,6 +70,7 @@ export function findingsServer(
       return json({
         total: all.length,
         matched: matched.length,
+        in_report: params.get('report_id') ? all.filter((row) => keep(row, 'report') && held(row)).length : 0,
         categories: isHate ? [...categories].map(([category, count]) => ({ category, count })) : [],
         documents: [...documents.values()],
         documents_total: documents.size

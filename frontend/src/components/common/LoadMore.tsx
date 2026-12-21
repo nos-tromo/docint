@@ -15,7 +15,7 @@ export function LoadMore({ onClick, busy = false }: { onClick: () => void; busy?
   const t = useT()
   return (
     <div className="flex justify-center border-t border-border p-2">
-      <Button variant="secondary" size="sm" disabled={busy} onClick={onClick}>
+      <Button variant="secondary" size="sm" disabled={busy} onClick={onClick} data-load-more>
         {busy ? t('common.loading_ellipsis') : t('table.load_more')}
       </Button>
     </div>

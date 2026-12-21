@@ -175,19 +175,31 @@ Unter **Analyse** stehen folgende Auswertungen zur Verfügung:
 ### Funde sichten
 
 Bei **Entitäten** und **Hatespeech** stehen die Funde nach Dokumenten geordnet.
-Klicken Sie auf ein Dokument, um seine Funde auf- oder zuzuklappen. Möchten Sie
-alle Funde in einer gemeinsamen Liste sehen, schalten Sie **Nach Dokument
-gruppieren** aus.
+Klicken Sie auf ein Dokument, um seine Funde auf- oder zuzuklappen. Stammen alle
+Funde aus einem einzigen Dokument, steht dessen Name oben neben der Anzahl. Möchten Sie
+alle Funde in einer gemeinsamen Liste sehen, wählen Sie statt **Nach Dokument**
+eine andere Anordnung, zum Beispiel **Neueste zuerst**.
 
 So grenzen Sie die Funde ein:
 
 - **Funde durchsuchen**: Sucht im Text, im Dateinamen und in den Angaben zum
   Autor, bei **Hatespeech** auch in der Begründung. Treffer werden im Text
   hervorgehoben.
-- **Alle Dokumente**: Hier wählen Sie ein einzelnes Dokument aus.
+- **Alle Dokumente**: Hier wählen Sie ein einzelnes Dokument aus. Die Auswahl
+  erscheint nur, wenn die Funde aus mehreren Dokumenten stammen.
 - **Hinzugefügte ausblenden**: Blendet Funde aus, die schon im ausgewählten
   Bericht stehen. So sehen Sie, was noch zu sichten ist.
 - **Filter zurücksetzen**: Zeigt wieder alle Funde.
+
+Funde, die schon im ausgewählten Bericht stehen, sind farbig hinterlegt. Wie viele
+es sind, steht oben neben der Anzahl der Funde.
+
+Sie können die Funde auch mit der Tastatur sichten. Klicken Sie dazu in einen Fund:
+
+- Pfeil auf und ab wechselt zum vorigen oder nächsten Fund.
+- Enter oder die Leertaste übernimmt den Fund in den Bericht oder entfernt ihn
+  wieder. Bei einem Dokument klappt die Taste dessen Funde auf oder zu.
+- Pfeil rechts und links klappt langen Text auf und zu.
 
 Oberhalb der Funde finden Sie außerdem die Funktionen **Alle Funde übersetzen**,
 **Alle Funde zum Bericht hinzufügen** und **CSV exportieren**. Sie gelten für

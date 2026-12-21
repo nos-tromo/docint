@@ -155,17 +155,29 @@ Under **Analysis** you find:
 ### Going through findings
 
 Under **Entities** and **Hate speech** the findings are arranged by document.
-Click a document to open or close its findings. To see all findings in one list,
-switch off **Group by document**.
+Click a document to open or close its findings. If all findings come from a single
+document, its name stands at the top beside the count. To see all findings in one list,
+choose another arrangement than **By document**, for example **Newest first**.
 
 To narrow the findings down:
 
 - **Search findings**: Searches the text, the file name and the author details,
   and under **Hate speech** also the reason. Matches are highlighted in the text.
-- **All documents**: Choose a single document here.
+- **All documents**: Choose a single document here. The choice appears only when
+  the findings come from more than one document.
 - **Hide already added**: Hides findings that the selected report already holds,
   so you see what is left to go through.
 - **Reset filters**: Shows all findings again.
+
+Findings that the selected report already holds have a coloured background. How many
+there are stands at the top beside the number of findings.
+
+You can also go through the findings by keyboard. Click into a finding first:
+
+- The up and down arrows move to the previous or next finding.
+- Enter or Space adds the finding to the report, or takes it out again. On a
+  document, the key opens or closes its findings.
+- The right and left arrows unfold and fold long text.
 
 Above the findings are also **Translate all findings**, **Add all findings to
 report** and **Export CSV**. They apply to all findings, including those not shown

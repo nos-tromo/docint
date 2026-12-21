@@ -13,7 +13,7 @@ interface Props {
   searchTerm?: string
 }
 
-const LABEL_CLASS = 'mb-1 text-[10px] font-medium uppercase tracking-wider text-muted-foreground'
+const LABEL_CLASS = 'text-xs leading-6 text-muted-foreground'
 
 /**
  * An image finding's text, one labelled part each: the words printed in the

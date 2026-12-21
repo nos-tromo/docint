@@ -142,6 +142,18 @@ def test_facets_leave_out_hidden_rows() -> None:
     assert facets["categories"] == [{"category": "other", "count": 1}]
 
 
+def test_facets_count_what_the_report_holds_whether_hidden_or_not() -> None:
+    """The progress count covers the filter's matches and does not move when they are hidden."""
+    rows = [_row("1", "a", chunk_text="x"), _row("2", "a", chunk_text="x"), _row("3", "b", chunk_text="y")]
+    held = frozenset({"hate:1", "hate:3"})
+    shown = FindingsFilter(q="x", key_prefix=HATE_FINDING_PREFIX, report_keys=held)
+    hidden = FindingsFilter(q="x", key_prefix=HATE_FINDING_PREFIX, report_keys=held, hide_in_report=True)
+
+    assert (facet_findings(rows, shown)["matched"], facet_findings(rows, shown)["in_report"]) == (2, 1)
+    assert (facet_findings(rows, hidden)["matched"], facet_findings(rows, hidden)["in_report"]) == (1, 1)
+    assert facet_findings(rows, FindingsFilter())["in_report"] == 0
+
+
 def test_documents_keep_their_order_while_findings_are_hidden() -> None:
     """Adding findings to the report must not reorder the documents under the reader."""
     rows = [*(_row(f"a{i}", "a") for i in range(3)), *(_row(f"b{i}", "b") for i in range(2))]

@@ -1,16 +1,16 @@
 import { render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import { MetadataPills } from './MetadataPills'
+import { MetadataLine } from './MetadataLine'
 
-describe('MetadataPills', () => {
+describe('MetadataLine', () => {
   it('renders nothing for an empty list', () => {
-    const { container } = render(<MetadataPills items={[]} />)
+    const { container } = render(<MetadataLine items={[]} />)
     expect(container).toBeEmptyDOMElement()
   })
 
-  it('renders value-only and labeled pills', () => {
+  it('renders value-only and labeled items', () => {
     render(
-      <MetadataPills
+      <MetadataLine
         items={[
           { key: 'network', value: 'Instagram' },
           { key: 'posting_author', label: 'Autor', value: 'beispiel_account' }
@@ -22,9 +22,9 @@ describe('MetadataPills', () => {
     expect(screen.getByText('beispiel_account')).toBeInTheDocument()
   })
 
-  it('renders href pills as external links', () => {
+  it('renders href items as external links', () => {
     render(
-      <MetadataPills
+      <MetadataLine
         items={[{ key: 'posting_url', value: 'Beitrag öffnen', href: 'https://ig.example/p' }]}
       />
     )
@@ -33,7 +33,7 @@ describe('MetadataPills', () => {
     expect(link).toHaveAttribute('target', '_blank')
     expect(link).toHaveAttribute('rel', 'noreferrer')
     // The leaving-arrow is drawn and driven by `href`, not appended to the
-    // pill's copy — so it survives a translator editing the label, and it
+    // item's copy — so it survives a translator editing the label, and it
     // cannot arrive as a full-colour emoji the way `↗` can.
     expect(link.querySelector('svg')).not.toBeNull()
     expect(link.textContent).toBe('Beitrag öffnen')

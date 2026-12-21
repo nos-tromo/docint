@@ -56,12 +56,11 @@ describe('useAnalysisUiStore', () => {
   })
 
   it('remembers the arrangement but never what was searched for', () => {
-    useAnalysisUiStore.getState().setGrouped(false)
     useAnalysisUiStore.getState().setFindingsSort('time_desc')
     useAnalysisUiStore.getState().setFilter('mydocs', 'hate', { q: 'harbour' })
 
     const raw = localStorage.getItem('docint-analysis-ui') ?? '{}'
-    expect(JSON.parse(raw).state).toMatchObject({ grouped: false, findingsSort: 'time_desc' })
+    expect(JSON.parse(raw).state).toMatchObject({ findingsSort: 'time_desc' })
     expect(raw).not.toContain('harbour')
   })
 })

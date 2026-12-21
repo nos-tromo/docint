@@ -54,6 +54,8 @@ export function ClampedText({
       {canClamp && (
         <button
           type="button"
+          aria-expanded={expanded}
+          data-clamp
           onClick={() => setChosen(!expanded)}
           className="mt-1 text-xs text-primary hover:underline"
         >

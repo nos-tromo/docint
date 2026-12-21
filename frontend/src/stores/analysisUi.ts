@@ -30,11 +30,14 @@ const NO_FILTERS: AnalysisFilters = {
 /**
  * Analysis screen position.
  *
- * `tab`, `nerView`, `grouped` and the two orders are global preferences: "I
- * work in the graph view" should follow the user across collections. The
- * entity selection is not — an entity key from another collection does not
- * resolve against the new aggregate — so it is stored with the collection it
- * belongs to and restored only on a match.
+ * `tab`, `nerView` and the two orders are global preferences: "I work in the
+ * graph view" should follow the user across collections. `findingsSort` is
+ * also how the findings are arranged: `source` puts them under their
+ * documents, any other order is one list.
+ *
+ * The entity selection is not global — an entity key from another collection
+ * does not resolve against the new aggregate — so it is stored with the
+ * collection it belongs to and restored only on a match.
  *
  * The filters belong to a collection too, and last only until the page is
  * reloaded: what somebody searched for is not written to the browser's
@@ -44,14 +47,12 @@ export interface AnalysisUiState {
   tab: AnalysisTab
   nerView: NerView
   entity: { key: string; collection: string } | null
-  grouped: boolean
   findingsSort: FindingsSort
   entitySort: EntitySort
   filters: AnalysisFilters
   setTab: (tab: AnalysisTab) => void
   setNerView: (nerView: NerView) => void
   setEntity: (key: string | null, collection: string | null) => void
-  setGrouped: (grouped: boolean) => void
   setFindingsSort: (sort: FindingsSort) => void
   setEntitySort: (sort: EntitySort) => void
   setFilter: <Table extends 'hate' | 'entity' | 'entities'>(
@@ -67,7 +68,6 @@ export const useAnalysisUiStore = create<AnalysisUiState>()(
       tab: 'ner',
       nerView: 'table',
       entity: null,
-      grouped: true,
       findingsSort: 'source',
       entitySort: 'mentions',
       filters: NO_FILTERS,
@@ -75,7 +75,6 @@ export const useAnalysisUiStore = create<AnalysisUiState>()(
       setNerView: (nerView) => set({ nerView }),
       setEntity: (key, collection) =>
         set({ entity: key && collection ? { key, collection } : null }),
-      setGrouped: (grouped) => set({ grouped }),
       setFindingsSort: (findingsSort) => set({ findingsSort }),
       setEntitySort: (entitySort) => set({ entitySort }),
       setFilter: (scope, table, patch) =>
@@ -87,11 +86,10 @@ export const useAnalysisUiStore = create<AnalysisUiState>()(
     {
       name: 'docint-analysis-ui',
       version: 1,
-      partialize: ({ tab, nerView, entity, grouped, findingsSort, entitySort }) => ({
+      partialize: ({ tab, nerView, entity, findingsSort, entitySort }) => ({
         tab,
         nerView,
         entity,
-        grouped,
         findingsSort,
         entitySort
       })

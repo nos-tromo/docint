@@ -318,7 +318,8 @@ def facet_findings(rows: Sequence[dict[str, Any]], view: FindingsFilter) -> dict
 
     Returns:
         dict[str, Any]: ``total`` (rows before any filter), ``matched`` (rows
-        shown), ``categories`` and ``documents`` (most findings first) and
+        shown), ``in_report`` (rows the filter matches that the report holds,
+        hidden or not), ``categories`` and ``documents`` (most findings first) and
         ``documents_total``, which exceeds ``documents`` when the list was cut
         at :data:`MAX_FACET_DOCUMENTS`. Documents are ranked with the rows the
         report hides counted in, so the list keeps its order while findings
@@ -329,13 +330,15 @@ def facet_findings(rows: Sequence[dict[str, Any]], view: FindingsFilter) -> dict
     documents: dict[str, dict[str, Any]] = {}
     ranks: Counter[str] = Counter()
     matched = 0
+    in_report = 0
     for row in rows:
         failed = [name for name, accepts in predicates.items() if not accepts(row)]
         if len(failed) > 1:
             continue
         hidden = view.hides(row)
-        if not failed and not hidden:
-            matched += 1
+        if not failed:
+            matched += int(not hidden)
+            in_report += int(view.in_report(row))
         if failed in ([], ["category"]) and not hidden:
             categories[str(row.get("category") or "")] += 1
         if failed not in ([], ["document"]):
@@ -359,6 +362,7 @@ def facet_findings(rows: Sequence[dict[str, Any]], view: FindingsFilter) -> dict
     return {
         "total": len(rows),
         "matched": matched,
+        "in_report": in_report,
         "categories": [
             {"category": name, "count": count}
             for name, count in sorted(categories.items(), key=lambda pair: (-pair[1], pair[0]))

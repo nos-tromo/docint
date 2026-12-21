@@ -370,7 +370,7 @@ describe('Analysis entity-key resolution', () => {
     })
   })
 
-  it('leaves a key the aggregate cannot place alone', async () => {
+  it('drops an entity the collection no longer has, and chooses the first', async () => {
     useAnalysisUiStore.setState({
       tab: 'ner',
       nerView: 'table',
@@ -379,13 +379,11 @@ describe('Analysis entity-key resolution', () => {
     vi.stubGlobal('fetch', mockFetch())
     renderAnalysis()
 
-    expect(await screen.findAllByRole('option')).toHaveLength(2)
-    await screen.findByText('Nobody')
-    expect(screen.queryByRole('option', { selected: true })).not.toBeInTheDocument()
-    expect(useAnalysisUiStore.getState().entity).toEqual({
-      key: 'Nobody::PER',
-      collection: 'alpha'
-    })
+    expect(await chosenEntity()).toHaveTextContent('Acme')
+    await waitFor(() =>
+      expect(useAnalysisUiStore.getState().entity).toEqual({ key: 'Acme::ORG', collection: 'alpha' })
+    )
+    expect(await screen.findByTestId('entity-finding-row')).toBeInTheDocument()
   })
 
   it("shows the chosen entity's findings, and starts each entity unfiltered", async () => {

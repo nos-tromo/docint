@@ -119,6 +119,7 @@ def test_hiding_what_the_report_holds(client: TestClient, rag: RAG) -> None:
 
     facets = client.get("/collections/hate-speech/facets", params={"report_id": report_id}).json()
     assert {doc["key"]: doc["in_report"] for doc in facets["documents"]} == {"hash-0": 1, "hash-1": 0}
+    assert facets["in_report"] == 1
 
 
 @pytest.mark.parametrize(

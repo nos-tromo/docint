@@ -10,14 +10,17 @@ import type { Strings } from '@/i18n'
 import { useT } from '@/i18n/LanguageContext'
 import { cn } from '@/lib/cn'
 import { entityKey, entityLabelOf } from '@/lib/entityKey'
+import { entityTypeLabel } from '@/lib/entityTypeLabel'
 import type { EntityListFilter } from '@/stores/analysisUi'
-import { FacetChips } from './FacetChips'
 
 const SORT_LABEL: Record<EntitySort, keyof Strings> = {
   mentions: 'entities.sort_mentions',
   name: 'entities.sort_name',
   documents: 'entities.sort_documents'
 }
+
+/** The two menus over the list: small, so both fit the column side by side. */
+const LIST_MENU_TRIGGER = 'text-xs text-muted-foreground hover:text-foreground'
 
 /**
  * How long the arrow keys have to rest before the entity they reached is
@@ -40,6 +43,10 @@ interface Props {
 /**
  * The collection's entities as a list to work down: searched, filtered by
  * type and ordered by the server, so it reaches every entity there is.
+ *
+ * It is drawn as a plain column beside the findings rather than a second
+ * table: one search field, two quiet menus, and rows without a frame. The
+ * type menu carries the counts, its own choice's being the length of the list.
  */
 export function EntityList({
   selectedKey,
@@ -85,7 +92,7 @@ export function EntityList({
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => 53,
+    estimateSize: () => 50,
     overscan: 10
   })
 
@@ -116,42 +123,46 @@ export function EntityList({
   if (!list.data) return <p className="text-sm text-muted-foreground">{t('entities.loading')}</p>
   if (total === 0 && !filtered) return <p className="text-sm text-muted-foreground">{t('entities.empty')}</p>
 
+  const listed = types.reduce((sum, { count }) => sum + count, 0)
+  // The chosen type stays in its menu when a search leaves it nothing.
+  const offered =
+    !filter.type || types.some(({ type }) => type === filter.type) ? types : [...types, { type: filter.type, count: 0 }]
+
   return (
-    <div className={cn('flex min-h-0 flex-col gap-2', className)}>
-      <div className="flex shrink-0 flex-wrap gap-2">
-        <SearchInput
-          label={t('entities.search')}
-          value={filter.q}
-          onChange={(q) => onFilterChange({ q })}
-          className="min-w-52 flex-[3]"
+    // `relative`: the sr-only count must stay inside the column.
+    <div className={cn('relative flex min-h-0 flex-col gap-2', className)}>
+      <SearchInput label={t('entities.search')} value={filter.q} onChange={(q) => onFilterChange({ q })} />
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1">
+        <SelectMenu
+          label={t('entities.category_label')}
+          className="min-w-0"
+          triggerClassName={LIST_MENU_TRIGGER}
+          options={[
+            { value: '', label: `${t('entities.category_any')} (${listed})` },
+            ...offered.map(({ type, count }) => ({ value: type, label: `${entityTypeLabel(type, t)} (${count})` }))
+          ]}
+          value={filter.type}
+          onChange={(type) => onFilterChange({ type })}
         />
         <SelectMenu
-          variant="field"
           label={t('findings.sort')}
-          className="min-w-48 flex-1"
+          align="end"
+          className="shrink-0"
+          triggerClassName={LIST_MENU_TRIGGER}
           options={(Object.keys(SORT_LABEL) as EntitySort[]).map((value) => ({ value, label: t(SORT_LABEL[value]) }))}
           value={sort}
           onChange={(value) => onSortChange(value as EntitySort)}
         />
       </div>
-      <FacetChips
-        label={t('entities.category_label')}
-        allLabel={t('entities.category_all')}
-        allCount={types.reduce((sum, { count }) => sum + count, 0)}
-        options={types.map(({ type, count }) => ({ value: type, label: type, count }))}
-        value={filter.type}
-        onChange={(type) => onFilterChange({ type })}
-        className="max-h-[6.75rem] shrink-0 overflow-y-auto"
-      />
       {rows.length === 0 ? (
-        <div className="flex flex-wrap items-center gap-3 text-sm text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-3 px-1 text-sm text-muted-foreground">
           {t('entities.none_match')}
           <Button variant="secondary" size="sm" onClick={() => onFilterChange({ q: '', type: '' })}>
             {t('findings.reset')}
           </Button>
         </div>
       ) : (
-        <div className="flex min-h-0 flex-col overflow-hidden rounded-md border border-border">
+        <div className="flex min-h-0 flex-col">
           <div
             ref={scrollRef}
             role="listbox"
@@ -159,7 +170,7 @@ export function EntityList({
             aria-label={t('entities.list_aria')}
             aria-activedescendant={activeIndex >= 0 ? `${listId}-${activeIndex}` : undefined}
             onKeyDown={onKeyDown}
-            className="relative min-h-0 overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
+            className="relative min-h-0 overflow-y-auto rounded-md focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
             data-testid="entity-list-scroll"
           >
             <div role="presentation" className="relative" style={{ height: `${virtualizer.getTotalSize()}px` }}>
@@ -178,21 +189,25 @@ export function EntityList({
                     aria-setsize={total}
                     onClick={() => choose(row)}
                     className={cn(
-                      'absolute left-0 right-0 cursor-pointer border-b border-l-2 border-b-border px-3 py-2',
-                      active ? 'border-l-primary bg-muted' : 'border-l-transparent hover:bg-muted/40'
+                      'absolute left-0 right-0 cursor-pointer rounded-md px-2.5 py-1.5',
+                      active ? 'bg-muted' : 'hover:bg-muted/50'
                     )}
-                    style={{ height: `${item.size}px`, transform: `translateY(${item.start}px)` }}
+                    // Two pixels short of its slot, which is the gap between two rows.
+                    style={{ height: `${item.size - 2}px`, transform: `translateY(${item.start}px)` }}
                   >
                     <div className="flex items-baseline gap-2 text-sm">
-                      <span className="min-w-0 flex-1 truncate font-medium" title={row.text}>
+                      <span className={cn('min-w-0 flex-1 truncate', active && 'font-medium')} title={row.text}>
                         {row.text}
                       </span>
-                      <span className="shrink-0 tabular-nums" title={t('entities.mentions', { count: row.mentions })}>
+                      <span
+                        className="shrink-0 text-xs tabular-nums text-muted-foreground"
+                        title={t('entities.mentions', { count: row.mentions })}
+                      >
                         {row.mentions}
                       </span>
                     </div>
                     <div className="truncate text-xs text-muted-foreground">
-                      {row.type || 'Unlabeled'}
+                      {entityTypeLabel(row.type, t)}
                       {' · '}
                       {t(documents === 1 ? 'table.documents_one' : 'table.documents_other', { count: documents })}
                       {inReport > 0 && ` · ${t('findings.in_report', { count: inReport })}`}
@@ -205,7 +220,7 @@ export function EntityList({
           {list.hasNextPage && <LoadMore busy={list.isFetching} onClick={() => void list.fetchNextPage()} />}
         </div>
       )}
-      <p className="text-xs text-muted-foreground" aria-live="polite">
+      <p className="sr-only" aria-live="polite">
         {t(total === 1 ? 'entities.count_one' : 'entities.count_other', { count: total })}
       </p>
     </div>

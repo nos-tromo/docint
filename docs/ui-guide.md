@@ -407,7 +407,7 @@ image itself, or the clip a keyframe belongs to. Every such row shows the
 picture beside it, a keyframe and a PDF figure included; clicking it
 enlarges a still from its own file and a keyframe or figure from the stored
 image. A hate-speech row judged from an image's words and description also
-carries a **From an image** pill. Either tab shows
+says **From an image** in its metadata. Either tab shows
 an image's text as labelled parts — **Text in the image** (the words printed
 in it), **Image description** and **Tags** — rather than one passage, so it
 is clear which words the picture says and which are docint's description.
@@ -427,17 +427,22 @@ summarizer runs, then renders the result with its coverage diagnostics once
 screen throughout — blanking the panel for the length of a rebuild would
 take away what the operator already had.
 
-The **NER** tab opens with a **Table / Graph** view toggle (only one is shown
-at a time):
+The **NER** tab has a **List / Graph** view toggle (only one is shown at a
+time). It heads the column that picks an entity, and stays there when the graph
+replaces the list:
 
-- **Table** — the entity list (`EntityList`) beside the chosen entity's
+- **List** — the entity list (`EntityList`) beside the chosen entity's
   findings, or above them where the window is too narrow for both. The list
   reads pages of `GET /collections/ner/search` in list mode, so it reaches
-  every entity: search, type chips with counts, and an order (mentions, name,
-  documents). Each row says how many mentions and documents an entity has and
+  every entity. It is drawn as a plain column, not a second table: a search
+  field, a type menu whose entries carry the counts (its own line says how long
+  the list is), an order (mentions, name, documents), and rows without a frame.
+  Each row says how many mentions and documents an entity has and
   how many of its findings the active report holds. It is a listbox: the arrow
   keys, Home and End move through it, and the entity they rest on is chosen.
-  With nothing chosen, the first entity is.
+  With nothing chosen, the first entity is; so it is when the chosen one is no
+  longer in the collection. Types are shown in words (`src/lib/entityTypeLabel.ts`
+  knows the default `NER_LABELS`; any other label shows as stored).
 - **Graph** — an interactive, force-directed entity graph rendered by the
   shared `@infra/ui` `ForceGraph` primitive, fed by
   `GET /collections/ner/graph`. `EntityGraph` (`src/components/analysis/
@@ -465,25 +470,48 @@ at a time):
 The type legend is computed from the full node set, while the min-edges filter only affects what is drawn—so legend entries can name types whose nodes are currently filtered out; this is a deliberate divergence from the previous local renderer, accepted because filter state is component-internal.
 
 Either selection surface drives the **findings table**
-(`EntityFindingsTable` → `EntityFinding` rows): one chunk per row, with its
-locator/reference metadata and an inline "Add to report" control. A key that
+(`EntityFindingsTable` → `EntityFinding` rows): one chunk per row. A row names
+the mention it matched only where that adds to the table's heading: another
+spelling of the entity, or how often it occurs in the chunk. A key that
 comes from outside the list — a graph node, a chat entity pill — is resolved by
 the server (`entity_key`), whatever spelling it carries.
 
 `EntityFindingsTable` and `HateSpeechTable` are both thin wrappers over one
 `FindingsSection`, which needs only to know where its rows come from:
 
-- **Header row** — the count on the left ("37 of 412" and **Reset filters**
-  while a filter is set), the same three section-wide controls on the right, in
+- **Header row** — the count on the left ("37 of 412 findings" and **Reset
+  filters** while a filter is set), with how many of them the active report
+  holds, hidden or not; the same three section-wide controls on the right, in
   order: **Translate all**, **Add all findings to report**, **Export CSV**.
 - **Category chips** (hate speech only, `FacetChips`) — the findings per
   category, which is the overview and the filter in one.
-- **Toolbar** (`FindingsToolbar`) — search, document, order, **Group by
-  document**, and **Hide already added** while a report is open.
-- **The findings** — by document (`GroupedFindings`, the default) or as one list
-  (`FlatFindings`). Each document is a section with its count and how much of it
-  the report holds; it reads its own pages of 50, and only once opened. The
-  first one starts open.
+- **Toolbar** (`FindingsToolbar`) — the search field, and beside it two menus
+  without a box, document and arrangement, and **Hide already added**. A control
+  with nothing to choose stays away: the document menu needs more than one
+  document, the report switch an open report. Where the three do not fit beside
+  the search, they move below it together.
+- **The findings** — arranged by one menu. **By document** (`GroupedFindings`,
+  the default) puts them under their documents; any other order (newest,
+  oldest, and for hate speech by category) is one list (`FlatFindings`). Each
+  document is a section with its count and how much of it the report holds; it
+  reads its own pages of 50, and only once opened. The first one starts open.
+  A row under a document's heading does not repeat the file's name. Where all
+  findings come from one document there is no heading either: the header row
+  names the document and the rows follow in its order.
+- **A row** (`FindingLayout`) — where the finding stands, its text at a readable
+  line length, what helps to judge it (the reason for a hate-speech finding, then
+  the metadata as one line of text), and the actions. The third part moves below
+  the text where the table is narrow. Timestamps follow the UI language but keep
+  the stored clock time and offset. A finding the active report holds is tinted
+  along its whole row.
+
+The findings can be worked through by keyboard (`useFindingKeys`). Up/down or
+`k`/`j` move between findings and document headings, reading the next page at the
+end of the loaded ones; Enter or Space adds the finding to the report or takes it
+out, and opens or closes a document; right and left unfold and fold. The keys
+press the row's own buttons, so they do exactly what a click does. Focus is the
+cursor: the list itself is one Tab stop, and a click into a row sets it there. A
+line below the table names the keys while the focus is in it.
 
 Everything in a section answers for the same filter. The counts come from the
 `/facets` routes, the rows from the list routes, and the three section-wide
@@ -736,7 +764,8 @@ locale) is not yet supported.
   `localStorage`, except the retrieval target, which belongs to one chat and
   starts each new one at `all`.
 - **`src/stores/analysisUi.ts`** (`useAnalysisUiStore`) — the Analysis screen's
-  tab, entity view, chosen entity, grouping and the two orders, persisted to
+  tab, entity view, chosen entity and the two orders (the findings' order is
+  also their arrangement: `source` groups them by document), persisted to
   `localStorage`. The filters of the findings tables and the entity list belong
   to the collection they were set in and are deliberately not persisted: a
   search term is not written to the browser's storage.

@@ -3,14 +3,15 @@ import { useVirtualizer } from '@tanstack/react-virtual'
 import { LoadMore } from '@/components/common/LoadMore'
 import { ReadError } from '@/components/common/ReadError'
 import { useT } from '@/i18n/LanguageContext'
-import { useTopOnChange, useVisibleFindings, type FindingListProps, type FindingRow } from './FindingRows'
+import { LIST_CLASS, useTopOnChange, useVisibleFindings, type FindingListProps, type FindingRow } from './FindingRows'
 
-/** Every finding in one virtualized list, in the chosen order. */
+/** Every finding in one virtualized list, in the chosen order; `grouped` as the rows are told it. */
 export function FlatFindings<Row extends FindingRow>({
   renderRow,
+  grouped,
   testId,
   ...list
-}: FindingListProps<Row> & { testId: string }) {
+}: FindingListProps<Row> & { grouped: boolean; testId: string }) {
   const t = useT()
   const { pages, rows } = useVisibleFindings(list)
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -26,7 +27,14 @@ export function FlatFindings<Row extends FindingRow>({
   return (
     <>
       {/* `relative`: an sr-only label in a row must scroll with it, not escape the list. */}
-      <div ref={scrollRef} className="relative min-h-0 overflow-y-auto" data-testid={testId}>
+      <div
+        ref={scrollRef}
+        role="region"
+        aria-label={t('findings.list_aria')}
+        tabIndex={0}
+        className={LIST_CLASS}
+        data-testid={testId}
+      >
         {rows.length === 0 && pages.isFetching && (
           <p className="p-3 text-sm text-muted-foreground">{t('common.loading_ellipsis')}</p>
         )}
@@ -39,7 +47,7 @@ export function FlatFindings<Row extends FindingRow>({
               className="absolute left-0 right-0"
               style={{ transform: `translateY(${item.start}px)` }}
             >
-              {renderRow(rows[item.index], item.index + 1)}
+              {renderRow(rows[item.index], grouped)}
             </div>
           ))}
         </div>

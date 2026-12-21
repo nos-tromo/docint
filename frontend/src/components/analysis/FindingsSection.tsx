@@ -1,10 +1,12 @@
 import { useState, type ReactNode } from 'react'
+import { hashKey } from '@tanstack/react-query'
 import { Button, SectionHeader } from '@infra/ui'
 import type { FindingsParams } from '@/api/collections'
 import { downloadFile } from '@/api/files'
 import type { FindingsFacets, FindingsSort, ReportItemInput } from '@/api/types'
 import { FileDownloadButton } from '@/components/common/FileDownloadButton'
 import { ReadError } from '@/components/common/ReadError'
+import { SourcePreviewAction } from '@/components/common/SourcePreviewAction'
 import { TranslateAllButton } from '@/components/common/TranslateAllButton'
 import { AddAllToReportButton } from '@/components/report/AddAllToReportButton'
 import { useFindingFacets } from '@/hooks/useFindings'
@@ -18,6 +20,7 @@ import { useReportStore } from '@/stores/report'
 import { FindingsToolbar } from './FindingsToolbar'
 import { FlatFindings } from './FlatFindings'
 import { GroupedFindings } from './GroupedFindings'
+import { useFindingKeys } from './useFindingKeys'
 import type { DedupePrefix, FindingRow, RenderFinding } from './FindingRows'
 
 /** The server's page maximum, for walking every match. */
@@ -28,19 +31,16 @@ interface Props<Row extends FindingRow> {
   filter: FindingsFilter
   onFilterChange: (patch: Partial<FindingsFilter>) => void
   sorts: FindingsSort[]
-  /** The header's wording, given the counts. */
-  caption: (facets: FindingsFacets, filtered: boolean) => ReactNode
+  /** What the findings are of, ahead of their count. */
+  title?: string
   /** Shown between the header and the toolbar, such as the category chips. */
   overview?: (facets: FindingsFacets) => ReactNode
-  /** The column captions over the rows. */
-  columns: ReactNode
   renderRow: RenderFinding<Row>
   dedupePrefix: DedupePrefix
   reportKeys?: Set<string>
   textOf: (row: Row) => string
   toItem: (row: Row) => ReportItemInput
   csv: { path: (params: FindingsParams) => string; filename: string }
-  loadingLabel: string
   emptyLabel: string
   testId: string
   className?: string
@@ -59,16 +59,14 @@ export function FindingsSection<Row extends FindingRow>({
   filter,
   onFilterChange,
   sorts,
-  caption,
+  title,
   overview,
-  columns,
   renderRow,
   dedupePrefix,
   reportKeys,
   textOf,
   toItem,
   csv,
-  loadingLabel,
   emptyLabel,
   testId,
   className
@@ -76,11 +74,11 @@ export function FindingsSection<Row extends FindingRow>({
   const t = useT()
   // The section-wide controls report here, under the header, rather than widen it.
   const [statusLine, setStatusLine] = useState<HTMLDivElement | null>(null)
-  const grouped = useAnalysisUiStore((s) => s.grouped)
-  const setGrouped = useAnalysisUiStore((s) => s.setGrouped)
   const preferredSort = useAnalysisUiStore((s) => s.findingsSort)
   const setSort = useAnalysisUiStore((s) => s.setFindingsSort)
   const sort = sorts.includes(preferredSort) ? preferredSort : 'source'
+  // One choice, not two: by document is the grouped table, any other order one list.
+  const byDocument = sort === 'source'
 
   // Only a report the server has confirmed: a stale id would 404 the findings.
   const reportId = useReport(useReportStore((s) => s.activeReportId)).data?.id ?? null
@@ -90,12 +88,28 @@ export function FindingsSection<Row extends FindingRow>({
     report_id: reportId ?? undefined
   })
 
+  const filtered = Boolean(params.q || params.document || params.category || params.hide_in_report)
+
+  // Whether there is more than one document is a fact about the findings, not
+  // about the filter: learned from an unfiltered count and kept, so headings
+  // and the document menu do not come and go while a search narrows the table.
+  const sourceId = hashKey(source.key)
+  const [spread, setSpread] = useState<{ id: string; many: boolean } | null>(null)
+  const known = spread?.id === sourceId ? spread.many : undefined
+  const documentsTotal = facets.data?.documents_total ?? 0
+  const learned = documentsTotal > 1 || (facets.data && !facets.isPlaceholderData && !filtered ? false : undefined)
+  if (learned !== undefined && known !== true && known !== learned) setSpread({ id: sourceId, many: learned })
+  const manyDocuments = known ?? learned ?? true
+
+  const [table, setTable] = useState<HTMLDivElement | null>(null)
+  const onKeyDown = useFindingKeys(table, Boolean(params.hide_in_report))
+
   if (facets.isError && !facets.data) return <ReadError error={facets.error} onRetry={() => void facets.refetch()} />
-  if (!facets.data) return <p className="text-sm text-muted-foreground">{loadingLabel}</p>
+  if (!facets.data) return <p className="text-sm text-muted-foreground">{t('findings.loading')}</p>
   const counts = facets.data
   if (counts.total === 0) return <p className="text-sm text-muted-foreground">{emptyLabel}</p>
 
-  const filtered = Boolean(params.q || params.document || params.category || params.hide_in_report)
+  const onlyDocument = manyDocuments ? undefined : counts.documents[0]
   const filteredCount = filtered ? counts.matched : undefined
   // Off while the counts still describe the previous filter.
   const actionable = counts.matched > 0 && !facets.isPlaceholderData
@@ -108,15 +122,32 @@ export function FindingsSection<Row extends FindingRow>({
     <div className={cn('flex min-h-0 flex-col gap-3', className)}>
       <SectionHeader
         caption={
-          <>
-            {caption(counts, filtered)}
+          <span className="flex flex-wrap items-center gap-x-2">
+            {title && <span className="font-medium text-foreground">{title}</span>}
+            <span className="tabular-nums">
+              {filtered
+                ? t('findings.count_filtered', { count: counts.matched, total: counts.total })
+                : t(counts.total === 1 ? 'findings.count_one' : 'findings.count_other', { count: counts.total })}
+              {counts.in_report > 0 && ` · ${t('findings.in_report', { count: counts.in_report })}`}
+            </span>
+            {/* The only document stands here instead of heading the list. */}
+            {onlyDocument && (
+              <span className="group flex min-w-0 items-center gap-1">
+                <span className="min-w-0 break-words">{onlyDocument.filename || t('common.unknown_source')}</span>
+                <SourcePreviewAction
+                  fileHash={onlyDocument.file_hash}
+                  filename={onlyDocument.filename}
+                  className="-my-1"
+                />
+              </span>
+            )}
             {/* Here rather than in the toolbar, which it would wrap onto another line. */}
             {filtered && (
-              <Button variant="ghost" size="sm" className="ml-2" onClick={reset}>
+              <Button variant="ghost" size="sm" className="-my-1" onClick={reset}>
                 {t('findings.reset')}
               </Button>
             )}
-          </>
+          </span>
         }
         actions={
           <>
@@ -155,11 +186,10 @@ export function FindingsSection<Row extends FindingRow>({
         filter={filter}
         onFilterChange={onFilterChange}
         documents={counts.documents}
+        manyDocuments={manyDocuments}
         sorts={sorts}
         sort={sort}
         onSortChange={setSort}
-        grouped={grouped}
-        onGroupedChange={setGrouped}
         hasReport={reportId !== null}
       />
       {counts.matched === 0 ? (
@@ -170,21 +200,36 @@ export function FindingsSection<Row extends FindingRow>({
           </Button>
         </div>
       ) : (
-        <div className="@container flex min-h-0 flex-col overflow-hidden rounded-md border border-border">
-          {columns}
-          {grouped ? (
-            <GroupedFindings
-              key={JSON.stringify(source.key)}
-              {...list}
-              documents={
-                params.document ? counts.documents.filter((doc) => doc.key === params.document) : counts.documents
-              }
-              documentsTotal={params.document ? 0 : counts.documents_total}
-              testId={testId}
-            />
-          ) : (
-            <FlatFindings key={JSON.stringify(source.key)} {...list} testId={testId} />
-          )}
+        <div className="group/findings flex min-h-0 flex-col gap-1.5">
+          <div
+            ref={setTable}
+            data-finding-list
+            onKeyDown={onKeyDown}
+            className="@container flex min-h-0 flex-col overflow-hidden rounded-md border border-border"
+          >
+            {byDocument && manyDocuments ? (
+              <GroupedFindings
+                key={JSON.stringify(source.key)}
+                {...list}
+                documents={
+                  params.document ? counts.documents.filter((doc) => doc.key === params.document) : counts.documents
+                }
+                documentsTotal={params.document ? 0 : counts.documents_total}
+                testId={testId}
+              />
+            ) : (
+              <FlatFindings
+                key={JSON.stringify(source.key)}
+                {...list}
+                grouped={!manyDocuments}
+                testId={testId}
+              />
+            )}
+          </div>
+          {/* Keeps its line while unseen, so the table does not jump when the keys come into play. */}
+          <p className="invisible text-xs text-muted-foreground group-has-[:focus-visible]/findings:visible [@media(hover:none)]:hidden">
+            {t('findings.keys_hint')}
+          </p>
         </div>
       )}
     </div>

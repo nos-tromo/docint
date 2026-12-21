@@ -1,6 +1,7 @@
 import type { ReferenceMetadata } from '@/api/types'
-import type { Strings } from '@/i18n'
+import type { Lang, Strings } from '@/i18n'
 import { defaultT } from '@/i18n/defaultT'
+import { formatTimestamp } from '@/lib/formatDate'
 
 // Mirrors docint/utils/reference_metadata.py REFERENCE_METADATA_FIELDS and
 // preserves its display order. The body-text fields (text/parent_text/
@@ -78,7 +79,7 @@ export interface MetadataPillItem {
   href?: string
 }
 
-// Display-only curation for the Analysis tables' pill cells. Opaque IDs stay
+// Display-only curation for the Analysis tables' metadata lines. Opaque IDs stay
 // available in CSV exports and report snapshots; they are only dropped here.
 const PILL_EXCLUDED_KEYS = new Set([
   'uuid',
@@ -109,7 +110,8 @@ function safeHttpUrl(value: string): string | null {
 
 export function referenceMetadataPills(
   meta: ReferenceMetadata | undefined,
-  t: (key: keyof Strings, vars?: Record<string, string | number>) => string = defaultT
+  t: (key: keyof Strings, vars?: Record<string, string | number>) => string = defaultT,
+  lang: Lang = 'en'
 ): MetadataPillItem[] {
   if (!meta) return []
   const pills: MetadataPillItem[] = []
@@ -130,7 +132,7 @@ export function referenceMetadataPills(
       continue
     }
     if (PILL_TIMESTAMP_KEYS.has(k)) {
-      pills.push({ key: k, value: text.replace(/\.\d+$/, '') })
+      pills.push({ key: k, value: formatTimestamp(text, lang) })
       continue
     }
     if (PILL_LABELED_KEYS.has(k)) {

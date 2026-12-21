@@ -73,8 +73,8 @@ beforeEach(() => {
   useTranslationsStore.setState({ byText: {} })
   useReportStore.setState({ activeReportId: null })
   vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({}) })))
-  // One list of rows; the grouped arrangement is tested with the hate-speech table.
-  useAnalysisUiStore.setState({ grouped: false, findingsSort: 'source' })
+  // One list of rows; the arrangement by document is tested with the hate-speech table.
+  useAnalysisUiStore.setState({ findingsSort: 'time_desc' })
 })
 
 afterEach(() => {
@@ -106,7 +106,7 @@ describe('EntityFindingsTable', () => {
     await renderTable(findings)
     const exportCsv = screen.getByRole('button', { name: 'Export CSV' })
     expect(exportCsv.closest('.ml-auto')).not.toBeNull()
-    expect(exportCsv.closest('.flex-wrap')).toHaveTextContent(/findings for/i)
+    expect(exportCsv.closest('.flex-wrap')).toHaveTextContent(/Berlin\s*2 findings/)
   })
 
   it('offers the next page below the list, not inside its scroll area', async () => {
@@ -124,14 +124,11 @@ describe('EntityFindingsTable', () => {
     expect(header).not.toContainElement(line)
   })
 
-  it('shows the findings count and a table header for the selected entity', async () => {
+  it('names the selected entity with its count, and needs no column captions', async () => {
     await renderTable(findings)
-    const heading = screen.getByText(/findings for/i).parentElement!
-    expect(heading).toHaveTextContent('Berlin')
-    expect(heading).toHaveTextContent(/2 chunks/i)
-    // Column headers present (table layout, not an accordion).
-    expect(screen.getByText('Metadata')).toBeInTheDocument()
-    expect(screen.getByText('Source')).toBeInTheDocument()
+    expect(screen.getByText('2 findings').parentElement).toHaveTextContent(/^Berlin/)
+    expect(screen.queryByText('Metadata')).not.toBeInTheDocument()
+    expect(screen.queryByText('Source')).not.toBeInTheDocument()
   })
 
   it('renders one row per finding with its chunk text inline', async () => {
@@ -221,12 +218,12 @@ describe('EntityFindingsTable', () => {
         <Harness selected={null} />
       </QueryClientProvider>
     )
-    expect(screen.getByText(/pick an entity/i)).toBeInTheDocument()
+    expect(screen.getByText(/choose an entity/i)).toBeInTheDocument()
   })
 
-  it('shows an empty state when the selected entity has no matched chunks', async () => {
+  it('shows an empty state when the selected entity has no findings', async () => {
     await renderTable([])
-    expect(await screen.findByText(/no chunks were matched/i)).toBeInTheDocument()
+    expect(await screen.findByText(/no findings for this entity/i)).toBeInTheDocument()
   })
 
   it("asks for the entity's own findings and marks the search beside the entity", async () => {
@@ -236,7 +233,7 @@ describe('EntityFindingsTable', () => {
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search findings' }), 'traveled')
 
     await waitFor(() => expect(screen.getAllByTestId('entity-finding-row')).toHaveLength(1))
-    expect(screen.getByText('1 of 2 chunks', { exact: false })).toBeInTheDocument()
+    expect(screen.getByText('1 of 2 findings')).toBeInTheDocument()
     const marks = [...document.querySelectorAll('mark')].map((mark) => mark.textContent)
     expect(marks).toEqual(expect.arrayContaining(['traveled', 'Berlin-Mitte']))
   })

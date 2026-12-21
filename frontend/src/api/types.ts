@@ -512,6 +512,8 @@ export interface FindingsFacets {
   total: number
   /** Findings the filter shows. */
   matched: number
+  /** Findings the filter matches that the report holds, hidden or not. */
+  in_report: number
   categories: { category: string; count: number }[]
   documents: DocumentFacet[]
   /** More than `documents` holds when the server cut the list. */

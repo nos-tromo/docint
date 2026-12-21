@@ -7,7 +7,7 @@ import { ReadError } from '@/components/common/ReadError'
 import { SourcePreviewAction } from '@/components/common/SourcePreviewAction'
 import { useT } from '@/i18n/LanguageContext'
 import { cn } from '@/lib/cn'
-import { useTopOnChange, useVisibleFindings, type FindingListProps, type FindingRow } from './FindingRows'
+import { LIST_CLASS, useTopOnChange, useVisibleFindings, type FindingListProps, type FindingRow } from './FindingRows'
 
 /** One open document's findings, read only while it is open. */
 function DocumentFindings<Row extends FindingRow>({ renderRow, ...list }: FindingListProps<Row>) {
@@ -17,7 +17,7 @@ function DocumentFindings<Row extends FindingRow>({ renderRow, ...list }: Findin
     <>
       {rows.map((row, i) => (
         // eslint-disable-next-line @eslint-react/no-array-index-key
-        <div key={row.chunk_id ?? i}>{renderRow(row, i + 1)}</div>
+        <div key={row.chunk_id ?? i}>{renderRow(row, true)}</div>
       ))}
       {rows.length === 0 && pages.isFetching && (
         <p className="p-3 text-sm text-muted-foreground">{t('common.loading_ellipsis')}</p>
@@ -51,17 +51,21 @@ function DocumentSection<Row extends FindingRow>({ document, open, onToggle, par
       <div
         className={cn(
           'group sticky top-0 z-10 flex cursor-pointer items-center gap-2 bg-background px-3 py-1.5 hover:bg-muted',
+          'focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary',
           open && 'border-b border-border'
         )}
+        tabIndex={-1}
+        data-finding-stop="heading"
         onClick={(e) => {
           if (!(e.target as HTMLElement).closest('button')) onToggle()
         }}
       >
-        <span className="min-w-0 truncate text-sm font-medium" title={name}>
+        <span className="min-w-24 truncate text-sm font-medium" title={name}>
           {name}
         </span>
         <SourcePreviewAction fileHash={document.file_hash} filename={name} />
-        <span className="ml-auto shrink-0 text-xs tabular-nums text-muted-foreground">
+        {/* The counts give way before the name does. */}
+        <span className="ml-auto min-w-0 shrink-[4] truncate text-xs tabular-nums text-muted-foreground">
           {t(document.count === 1 ? 'findings.count_one' : 'findings.count_other', { count: document.count })}
           {document.in_report > 0 && ` · ${t('findings.in_report', { count: document.in_report })}`}
         </span>
@@ -72,7 +76,7 @@ function DocumentSection<Row extends FindingRow>({ document, open, onToggle, par
           onClick={onToggle}
         />
       </div>
-      <div id={panelId} hidden={!open}>
+      <div id={panelId} hidden={!open} data-finding-list>
         {open && <DocumentFindings {...list} params={{ ...params, document: document.key }} />}
       </div>
     </section>
@@ -107,7 +111,14 @@ export function GroupedFindings<Row extends FindingRow>({
 
   return (
     <>
-      <div ref={scrollRef} className="relative min-h-0 overflow-y-auto" data-testid={testId}>
+      <div
+        ref={scrollRef}
+        role="region"
+        aria-label={t('findings.list_aria')}
+        tabIndex={0}
+        className={LIST_CLASS}
+        data-testid={testId}
+      >
         <div className="relative" style={{ height: `${virtualizer.getTotalSize()}px` }}>
           {virtualizer.getVirtualItems().map((item) => (
             // Placed by `top`, not a transform: a sticky header ignores transforms.

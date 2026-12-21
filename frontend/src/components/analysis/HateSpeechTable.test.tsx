@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import { useState } from 'react'
-import { render, screen, within, waitFor } from '@testing-library/react'
+import { act, render, screen, within, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { HateSpeechTable } from './HateSpeechTable'
@@ -54,8 +54,8 @@ async function renderTable(
 beforeEach(() => {
   localStorage.clear()
   vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, status: 200, json: async () => ({}) })))
-  // One list of rows; the grouped arrangement has tests of its own.
-  useAnalysisUiStore.setState({ grouped: false, findingsSort: 'source' })
+  // One list of rows; the arrangement by document has tests of its own.
+  useAnalysisUiStore.setState({ findingsSort: 'time_desc' })
   useTranslationsStore.setState({ byText: {}, sameLanguage: {} })
   useReportStore.setState({ activeReportId: null })
 })
@@ -91,7 +91,7 @@ describe('HateSpeechTable', () => {
 
     await waitFor(() => expect(downloads.saved()).toHaveLength(1))
     const exportCall = fetchFile.mock.calls.find(([u]) => String(u).includes('/export/'))
-    expect(String(exportCall?.[0])).toBe('/collections/alpha/export/hate-speech.csv?sort=source')
+    expect(String(exportCall?.[0])).toBe('/collections/alpha/export/hate-speech.csv?sort=time_desc')
     expect(downloads.saved()[0].download).toBe('alpha-hate-speech.csv')
   })
 
@@ -100,9 +100,9 @@ describe('HateSpeechTable', () => {
     const exportCsv = screen.getByRole('button', { name: 'Export CSV' })
     expect(exportCsv.closest('.ml-auto')).not.toBeNull()
     const row = exportCsv.closest('.flex-wrap')!
-    expect(row).toHaveTextContent(/flagged chunk/)
+    expect(row).toHaveTextContent(/1 finding/)
     // The count ends like the other tables' captions, without a stray full stop.
-    expect(row.textContent).not.toMatch(/chunks?\+?\./)
+    expect(row.textContent).not.toMatch(/findings?\./)
   })
 
   it('offers the next page below the list, not inside its scroll area', async () => {
@@ -121,23 +121,34 @@ describe('HateSpeechTable', () => {
   })
 
   it('renders one row per finding with category, source and chunk text inline', async () => {
-    await renderTable(rows)
-    const row = screen.getByTestId('hate-speech-row')
+    await renderTable([rows[0], { ...rows[0], chunk_id: 'other', filename: 'other.txt' }])
+    const [row] = screen.getAllByTestId('hate-speech-row')
     expect(within(row).getByText(/harassment/i)).toBeInTheDocument()
     expect(within(row).getByText('rant.txt')).toBeInTheDocument()
     // Chunk text is shown inline — no expansion required.
     expect(within(row).getByText(/Body of the flagged passage/)).toBeInTheDocument()
   })
 
-  it('shows a clamped reason block and metadata pills; drops confidence and chunk id', async () => {
+  it("names a finding's source by its file, not by the path it was read from", async () => {
+    await renderTable([{ ...rows[0], source_ref: '/srv/example/sources/alpha/rant.txt' }, { ...rows[0], chunk_id: 'other', filename: 'other.txt' }])
+    const [row] = screen.getAllByTestId('hate-speech-row')
+    expect(within(row).getByText('rant.txt')).toBeInTheDocument()
+    expect(row).not.toHaveTextContent('/srv/example')
+  })
+
+  it('falls back to the source reference of a finding without a file name', async () => {
+    await renderTable([{ ...rows[0], filename: undefined, source_ref: 'post-17' }, { ...rows[0], chunk_id: 'other', filename: 'other.txt' }])
+    expect(within(screen.getAllByTestId('hate-speech-row')[0]).getByText('post-17')).toBeInTheDocument()
+  })
+
+  it('labels the reason and lists the metadata; drops confidence and chunk id', async () => {
     await renderTable(rows)
-    // Reason is prose, no label.
-    expect(screen.getByText('Targets a protected group.')).toBeInTheDocument()
-    // Reference metadata renders as pills.
-    expect(screen.getByTestId('metadata-pills')).toBeInTheDocument()
-    expect(screen.getByText('2026-02-14')).toBeInTheDocument()
-    // Fractional seconds are trimmed off a timestamp pill.
-    expect(screen.getByText('2025-09-17 15:15:30')).toBeInTheDocument()
+    expect(screen.getByText('Reason').parentElement).toHaveTextContent('ReasonTargets a protected group.')
+    // The reason is not metadata.
+    expect(screen.getByTestId('metadata-line')).not.toHaveTextContent('Targets a protected group.')
+    // Timestamps read as dates, at the clock time that was stored.
+    expect(screen.getByText('Feb 14, 2026')).toBeInTheDocument()
+    expect(screen.getByText(/^Sep 17, 2025, 3:15:30\sPM$/)).toBeInTheDocument()
     // Confidence and chunk id are display-dropped (still in CSV/report).
     expect(screen.queryByText('high')).not.toBeInTheDocument()
     expect(screen.queryByText('h1')).not.toBeInTheDocument()
@@ -145,7 +156,7 @@ describe('HateSpeechTable', () => {
 
   it('shows the empty state when nothing was flagged', async () => {
     await renderTable([])
-    expect(await screen.findByText(/no flagged content/i)).toBeInTheDocument()
+    expect(await screen.findByText(/no hate speech was found/i)).toBeInTheDocument()
   })
 
   it('reveals a Translate toggle in the actions cell that swaps the chunk text in place', async () => {
@@ -286,8 +297,7 @@ it('breaks unbreakable metadata values instead of overflowing the column', async
   // Regression (former `dl` layout): grid items default to min-content
   // minimums, and overflow-wrap:break-word does NOT reduce min-content — a
   // long unbroken value in a plain `1fr` value track widened the metadata
-  // cell across the Text column, misaligning the body scroller with the
-  // fixed header. The pills cell instead wraps each value with `break-all`.
+  // cell across the text. The value may therefore break anywhere.
   const longValue = 'x'.repeat(160)
   await renderTable([
     {
@@ -300,7 +310,7 @@ it('breaks unbreakable metadata values instead of overflowing the column', async
     }
   ])
   const pillValue = screen.getByText(longValue)
-  expect(pillValue.className).toContain('break-all')
+  expect(pillValue.className).toContain('wrap-anywhere')
 })
 
 const renderRow = (row: HateSpeechRow) => renderTable([row], { collection: 'test-collection' })
@@ -530,7 +540,7 @@ describe('HateSpeechTable — triage', () => {
 
     await waitFor(() => expect(shownTexts()).toHaveLength(1))
     expect(shownTexts()[0]).toContain('At the harbour again.')
-    expect(screen.getByText('1 of 3 flagged chunks')).toBeInTheDocument()
+    expect(screen.getByText('1 of 3 findings')).toBeInTheDocument()
     // The other categories keep their counts, so there is somewhere to go next.
     expect(within(chips).getByRole('button', { name: /religion/i })).toHaveTextContent('2')
 
@@ -613,7 +623,7 @@ describe('HateSpeechTable — triage', () => {
 
     await waitFor(() => expect(shownTexts()).toHaveLength(2))
     expect(shownTexts().join()).not.toContain('A second passage.')
-    expect(screen.getByText('2 of 3 flagged chunks')).toBeInTheDocument()
+    expect(screen.getByText('2 of 3 findings · 1 in report')).toBeInTheDocument()
   })
 
   it('offers no hiding without a report to hide by', async () => {
@@ -645,6 +655,121 @@ describe('HateSpeechTable — triage', () => {
   })
 })
 
+describe('HateSpeechTable — one document', () => {
+  const single: HateSpeechRow[] = ['o1', 'o2'].map((id) => ({
+    chunk_id: id,
+    filename: 'only.txt',
+    file_hash: 'ho',
+    category: 'religion',
+    chunk_text: `Passage ${id}.`
+  }))
+
+  it('names the only document in the header instead of heading the list with it', async () => {
+    useAnalysisUiStore.setState({ findingsSort: 'source' })
+    useUiStore.setState({ selectedCollection: 'alpha', previewModal: null })
+    await renderTable(single)
+
+    expect(screen.queryByTestId('finding-group')).not.toBeInTheDocument()
+    expect(screen.getAllByText(/only\.txt/)).toHaveLength(1)
+    expect(screen.getAllByTestId('hate-speech-row')[0]).not.toHaveTextContent('only.txt')
+    expect(screen.getByRole('combobox', { name: 'Arrangement' })).toHaveTextContent('As in the document')
+
+    await userEvent.click(screen.getByRole('button', { name: /preview/i }))
+    expect(useUiStore.getState().previewModal).toMatchObject({ file_hash: 'ho' })
+  })
+})
+
+describe('HateSpeechTable — what the report holds', () => {
+  it('marks the whole finding, not only its button', async () => {
+    await renderTable(
+      ['r1', 'r2'].map((id) => ({ chunk_id: id, filename: 'a.txt', category: 'religion', chunk_text: id })),
+      { reportDedupeKeys: new Set(['hate:r1']) }
+    )
+    const [held, open] = screen.getAllByTestId('hate-speech-row')
+    expect(held).toHaveAttribute('data-in-report')
+    expect(held).toHaveAccessibleName(/in report/i)
+    expect(open).not.toHaveAttribute('data-in-report')
+    expect(open).not.toHaveAccessibleName(/in report/i)
+  })
+})
+
+describe('HateSpeechTable — by keyboard', () => {
+  const docs: HateSpeechRow[] = [
+    ...Array.from({ length: 51 }, (_, i) => ({
+      chunk_id: `k${i}`,
+      filename: 'first.txt',
+      file_hash: 'h1',
+      category: 'religion',
+      chunk_text: i === 0 ? 'word '.repeat(80) : `Passage ${i}.`
+    })),
+    { chunk_id: 'z', filename: 'second.txt', file_hash: 'h2', category: 'gender', chunk_text: 'Last passage.' }
+  ]
+  const focused = () => document.activeElement as HTMLElement
+  const list = () => screen.getByRole('region', { name: 'Findings' })
+
+  beforeEach(() => useAnalysisUiStore.setState({ findingsSort: 'source' }))
+
+  it('walks headings and findings, and unfolds long text', async () => {
+    await renderTable(docs)
+    act(() => list().focus())
+
+    await userEvent.keyboard('{ArrowDown}')
+    expect(focused()).toHaveTextContent('first.txt')
+    await userEvent.keyboard('j')
+    const [first, second] = screen.getAllByTestId('hate-speech-row')
+    expect(focused()).toBe(first)
+
+    await userEvent.keyboard('{ArrowRight}')
+    expect(within(first).getByRole('button', { name: 'Show less' })).toBeInTheDocument()
+    // Already open: the key that unfolds never folds.
+    await userEvent.keyboard('{ArrowRight}')
+    expect(within(first).getByRole('button', { name: 'Show less' })).toBeInTheDocument()
+    await userEvent.keyboard('{ArrowLeft}')
+    expect(within(first).getByRole('button', { name: 'Show more' })).toBeInTheDocument()
+
+    await userEvent.keyboard('{ArrowDown}')
+    expect(focused()).toBe(second)
+    await userEvent.keyboard('k')
+    expect(focused()).toBe(first)
+  })
+
+  it('reads on past the loaded findings before it leaves the document', async () => {
+    await renderTable(docs)
+    const loaded = screen.getAllByTestId('hate-speech-row')
+    act(() => loaded[49].focus())
+
+    await userEvent.keyboard('{ArrowDown}')
+    await waitFor(() => expect(focused()).toHaveTextContent('Passage 50.'))
+
+    await userEvent.keyboard('{ArrowDown}')
+    expect(focused()).toHaveTextContent('second.txt')
+    await userEvent.keyboard('{Enter}')
+    expect(await screen.findByText('Last passage.')).toBeInTheDocument()
+    await userEvent.keyboard('{ArrowDown}')
+    expect(focused()).toHaveTextContent('Last passage.')
+  })
+
+  it('decides a finding with Enter through the button the row has', async () => {
+    await renderTable(docs, { reportDedupeKeys: new Set() })
+    const [first] = screen.getAllByTestId('hate-speech-row')
+    const pressed = vi.fn((event: Event) => event.stopPropagation())
+    within(first).getByRole('button', { name: /add to report/i }).addEventListener('click', pressed)
+    act(() => first.focus())
+
+    await userEvent.keyboard('{Enter}')
+    await userEvent.keyboard(' ')
+    expect(pressed).toHaveBeenCalledTimes(2)
+  })
+
+  it('leaves the search field its own keys', async () => {
+    await renderTable(docs)
+    const search = screen.getByRole('searchbox', { name: 'Search findings' })
+    await userEvent.type(search, 'jk')
+    expect(search).toHaveValue('jk')
+    expect(focused()).toBe(search)
+  })
+})
+
 describe('HateSpeechTable — grouped by document', () => {
   const spread: HateSpeechRow[] = [
     ...Array.from({ length: 60 }, (_, i) => ({
@@ -657,7 +782,7 @@ describe('HateSpeechTable — grouped by document', () => {
     { chunk_id: 'x1', filename: 'short.txt', file_hash: 'hs', category: 'gender', chunk_text: 'Short passage.' }
   ]
 
-  beforeEach(() => useAnalysisUiStore.setState({ grouped: true }))
+  beforeEach(() => useAnalysisUiStore.setState({ findingsSort: 'source' }))
 
   it('lists every document with its count, the first one open', async () => {
     const { asked } = await renderTable(spread)
@@ -704,14 +829,53 @@ describe('HateSpeechTable — grouped by document', () => {
     )
   })
 
-  it('switches to one flat list and back', async () => {
+  it('is one of the orders, not a switch beside them', async () => {
     await renderTable(spread)
-    const toggle = screen.getByRole('button', { name: 'Group by document' })
-    expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.queryByRole('button', { name: /group/i })).not.toBeInTheDocument()
+    const arrangement = screen.getByRole('combobox', { name: 'Arrangement' })
+    expect(arrangement).toHaveTextContent('By document')
 
-    await userEvent.click(toggle)
+    await userEvent.click(arrangement)
+    await userEvent.click(screen.getByRole('option', { name: 'Newest first' }))
 
     await waitFor(() => expect(screen.queryByTestId('finding-group')).not.toBeInTheDocument())
-    expect(useAnalysisUiStore.getState().grouped).toBe(false)
+    expect(useAnalysisUiStore.getState().findingsSort).toBe('time_desc')
+
+    await userEvent.click(arrangement)
+    await userEvent.click(screen.getByRole('option', { name: 'By document' }))
+
+    expect(await screen.findAllByTestId('finding-group')).toHaveLength(2)
+  })
+
+  it('names the document once, in its heading', async () => {
+    await renderTable(spread)
+    const [long] = screen.getAllByTestId('finding-group')
+    const [row] = within(long).getAllByTestId('hate-speech-row')
+
+    expect(within(long).getAllByText('long.txt')).toHaveLength(1)
+    expect(row).not.toHaveTextContent('long.txt')
+
+    await userEvent.click(screen.getByRole('combobox', { name: 'Arrangement' }))
+    await userEvent.click(screen.getByRole('option', { name: 'Newest first' }))
+
+    await waitFor(() => expect(screen.getAllByTestId('hate-speech-row')[0]).toHaveTextContent('long.txt'))
+  })
+
+  it('offers the document filter only where there is more than one document', async () => {
+    const { unmount } = await renderTable(spread)
+    expect(screen.getByRole('combobox', { name: 'Document' })).toBeInTheDocument()
+    unmount()
+
+    await renderTable(spread.filter((row) => row.file_hash === 'hl'))
+    expect(screen.queryByRole('combobox', { name: 'Document' })).not.toBeInTheDocument()
+  })
+
+  it('keeps the document filter while a search narrows the table to one document', async () => {
+    await renderTable(spread)
+
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search findings' }), 'Short')
+
+    await waitFor(() => expect(screen.getAllByTestId('finding-group')).toHaveLength(1))
+    expect(screen.getByRole('combobox', { name: 'Document' })).toBeInTheDocument()
   })
 })

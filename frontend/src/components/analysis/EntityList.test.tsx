@@ -71,8 +71,8 @@ describe('EntityList', () => {
   it('lists each entity with its type, mentions, documents and what the report has of it', async () => {
     await renderList(entities, { reportCounts: new Map([['Acme [ORG]', 2]]) })
     const [acme, rivertown] = screen.getAllByRole('option')
-    expect(acme).toHaveTextContent('Acme9ORG · 3 documents · 2 in report')
-    expect(rivertown).toHaveTextContent('Rivertown4LOC · 1 document')
+    expect(acme).toHaveTextContent('Acme9Organization · 3 documents · 2 in report')
+    expect(rivertown).toHaveTextContent('Rivertown4Place · 1 document')
     expect(rivertown).not.toHaveTextContent('in report')
     expect(screen.getByText('3 entities')).toBeInTheDocument()
   })
@@ -101,12 +101,29 @@ describe('EntityList', () => {
 
   it('filters by type, with how many entities each has', async () => {
     await renderList(entities, { initialKey: 'Acme::ORG' })
-    const chips = screen.getByRole('group', { name: 'Entity category' })
-    expect(within(chips).getAllByRole('button').map((b) => b.textContent)).toEqual(['All 3', 'ORG 2', 'LOC 1'])
+    const category = screen.getByRole('combobox', { name: 'Entity category' })
+    // Its own line says how long the list is.
+    expect(category).toHaveTextContent('All categories (3)')
 
-    await userEvent.click(within(chips).getByRole('button', { name: /ORG/ }))
+    await userEvent.click(category)
+    const choices = within(screen.getByRole('listbox', { name: 'Entity category' })).getAllByRole('option')
+    expect(choices.map((o) => o.textContent)).toEqual(['All categories (3)', 'Organization (2)', 'Place (1)'])
+    await userEvent.click(choices[1])
 
     await waitFor(() => expect(names()).toEqual(['Acme', 'Beta Works']))
+    expect(category).toHaveTextContent('Organization (2)')
+  })
+
+  it('keeps the chosen type in its menu when a search leaves it nothing', async () => {
+    await renderList(entities, { initialKey: 'Acme::ORG' })
+    const category = screen.getByRole('combobox', { name: 'Entity category' })
+    await userEvent.click(category)
+    await userEvent.click(screen.getByRole('option', { name: 'Place (1)' }))
+
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search entities' }), 'acme')
+
+    await waitFor(() => expect(category).toHaveTextContent('Place (0)'))
+    expect(screen.getByText('No entity matches.')).toBeInTheDocument()
   })
 
   it('asks for another order', async () => {

@@ -3,12 +3,11 @@ import { csvExportPath, getNerSourceFacets, getNerSourcesPage } from '@/api/coll
 import type { EntityMergeMode, FindingsSort, NerEntityRow, NerSourceRow } from '@/api/types'
 import { useActiveCollection } from '@/hooks/useActiveCollection'
 import { useT } from '@/i18n/LanguageContext'
-import { cn } from '@/lib/cn'
 import { entityLabelOf } from '@/lib/entityKey'
 import type { FindingsFilter, FindingsSource } from '@/lib/findings'
 import { entityFindingSnapshot, translatableTextOf } from '@/lib/reportSnapshots'
 import { storedTranslation } from '@/stores/translations'
-import { ENTITY_FINDING_GRID, EntityFinding } from './EntityFinding'
+import { EntityFinding } from './EntityFinding'
 import { FindingsSection } from './FindingsSection'
 
 const ENTITY_SORTS: FindingsSort[] = ['source', 'time_desc', 'time_asc']
@@ -34,8 +33,7 @@ function highlightTermsForEntity(entity: NerEntityRow): string[] {
 }
 
 /**
- * Findings (chunks) for the selected entity — one row per chunk, with all
- * locator/reference metadata flattened into a single Metadata column.
+ * The passages the selected entity appears in, one row each.
  */
 export function EntityFindingsTable({
   selected,
@@ -77,38 +75,14 @@ export function EntityFindingsTable({
       filter={filter}
       onFilterChange={onFilterChange}
       sorts={ENTITY_SORTS}
-      caption={({ matched, total }, filtered) => (
-        <>
-          <span className="text-muted-foreground">{t('entities.findings_for')} </span>
-          <span className="font-medium text-foreground">{selected.text}</span>
-          <span className="text-muted-foreground">
-            {' '}—{' '}
-            {filtered
-              ? t('entities.findings_chunk_filtered', { count: matched, total })
-              : t(total === 1 ? 'entities.findings_chunk_one' : 'entities.findings_chunk_other', { count: total })}
-          </span>
-        </>
-      )}
-      columns={
-        <div
-          className={cn(
-            ENTITY_FINDING_GRID,
-            'px-3 py-2 bg-muted border-b border-border text-[11px] uppercase tracking-wide text-muted-foreground'
-          )}
-        >
-          <span>#</span>
-          <span>{t('common.col_source')}</span>
-          <span className="hidden @3xl:block">{t('common.col_metadata')}</span>
-          <span>{t('common.col_text')}</span>
-          <span className="text-right">{t('common.col_report')}</span>
-        </div>
-      }
-      renderRow={(row, index) => (
+      title={selected.text}
+      renderRow={(row, grouped) => (
         <EntityFinding
-          index={index}
           source={row}
+          grouped={grouped}
           highlightTerms={highlightTerms}
           selectedTypeLower={selectedTypeLower}
+          selectedText={selected.text}
           entityLabel={entityLabel}
           reportDedupeKeys={reportDedupeKeys}
           searchTerm={filter.q}
@@ -122,8 +96,7 @@ export function EntityFindingsTable({
         path: (params) => csvExportPath(collection, 'ner-sources', { ...entity, ...params }),
         filename: `${collection}-ner-sources.csv`
       }}
-      loadingLabel={t('entities.loading_findings')}
-      emptyLabel={t('entities.no_chunks_matched')}
+      emptyLabel={t('entities.no_findings')}
       testId="ner-findings-scroll"
       className={className}
     />

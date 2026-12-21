@@ -4,8 +4,12 @@ import type { FindingsParams } from '@/api/collections'
 import { useFindingPages } from '@/hooks/useFindings'
 import type { FindingsSource } from '@/lib/findings'
 
-/** Draws one finding; `index` counts from 1 within its list. */
-export type RenderFinding<Row> = (row: Row, index: number) => ReactNode
+/** Draws one finding; `grouped` says its document is named above it, which the row need not repeat. */
+export type RenderFinding<Row> = (row: Row, grouped: boolean) => ReactNode
+
+/** The scrolling box both lists share; it takes the keyboard to its findings. */
+export const LIST_CLASS =
+  'relative min-h-0 overflow-y-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary'
 
 /** What every finding row has in common. */
 export interface FindingRow {

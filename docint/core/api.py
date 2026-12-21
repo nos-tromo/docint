@@ -2688,6 +2688,7 @@ class FindingsFacetsOut(BaseModel):
 
     total: int
     matched: int
+    in_report: int = 0
     categories: list[HateSpeechCategoryFacetOut] = []
     documents: list[DocumentFacetOut] = []
     documents_total: int

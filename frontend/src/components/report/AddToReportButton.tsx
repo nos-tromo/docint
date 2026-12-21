@@ -16,6 +16,8 @@ import { useT } from '@/i18n/LanguageContext'
 interface Props {
   item: ReportItemInput
   inReport: boolean
+  /** Framed while out and filled while in, where adding is what the row is read for. */
+  emphasis?: boolean
   className?: string
 }
 
@@ -25,7 +27,7 @@ interface Props {
  * collection (one click, no modal). Removal looks the item up by dedupe key
  * from the cached report so the surrounding row never needs its own query.
  */
-export function AddToReportButton({ item, inReport, className }: Props) {
+export function AddToReportButton({ item, inReport, emphasis = false, className }: Props) {
   const t = useT()
   const qc = useQueryClient()
   const activeReportId = useReportStore((s) => s.activeReportId)
@@ -72,15 +74,18 @@ export function AddToReportButton({ item, inReport, className }: Props) {
   // swaps in the warning marker and tints danger; the label then says "Retry".
   const label = failed ? t('report.retry') : inReport ? t('report.in_report') : t('report.add_title')
   const hint = failed ? t('report.retry_title') : inReport ? t('report.remove_title') : undefined
+  const resting = emphasis ? 'secondary' : 'ghost'
+  const held = emphasis ? 'primary' : 'secondary'
   const Icon = failed ? WarningIcon : inReport ? ReportCheckIcon : ReportIcon
   return (
     <IconButton
       icon={<Icon />}
       label={label}
       hint={hint}
-      variant={failed ? 'danger' : inReport ? 'secondary' : 'ghost'}
+      variant={failed ? 'danger' : inReport ? held : resting}
       busy={pending}
       aria-pressed={inReport}
+      data-report-toggle
       onClick={handleClick}
       className={className}
     />
