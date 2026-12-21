@@ -162,6 +162,7 @@ from docint.core.entities.resolution import (
 )
 from docint.core.entities.store import EntityStore
 from docint.core.extract.store import ExtractStore
+from docint.core.findings_view import FindingsFilter, FindingsPage, facet_findings, page_findings
 from docint.core.ingest.image_enrichment import (
     ENRICHMENT_DONE,
     ENRICHMENT_FIELD,
@@ -178,9 +179,12 @@ from docint.core.ingest.streaming_executor import overlapped
 from docint.core.jobs import JobCancelled
 from docint.core.ner import (
     EntityMergeMode,
+    EntitySort,
     aggregate_ner_sources,
     build_entity_graph,
     build_ner_stats,
+    find_entity,
+    list_entities,
     normalize_entities,
     normalize_entity_merge_mode,
     search_entities,
@@ -12376,7 +12380,8 @@ class RAG:
         entity_type: str | None = None,
         entity_key: str | None = None,
         entity_merge_mode: EntityMergeMode = "orthographic",
-    ) -> tuple[list[dict[str, Any]], str | None]:
+        view: FindingsFilter | None = None,
+    ) -> FindingsPage:
         """Return one paginated slice of NER-bearing sources.
 
         Sources come from :meth:`get_collection_ner` (cached on
@@ -12401,19 +12406,82 @@ class RAG:
                 ``Analysis.tsx`` ``keyOf`` produces this format.
             entity_merge_mode (EntityMergeMode): Clustering mode; ``"resolved"``
                 expands to the canonical entity's sibling aliases.
+            view (FindingsFilter | None): Search, document, order and report
+                hiding applied to the entity's rows.
 
         Returns:
-            tuple[list[dict[str, Any]], str | None]: The page of source rows
-            and the next cursor token, or ``None`` when exhausted.
+            FindingsPage: The page of source rows, the next cursor token
+            (``None`` when exhausted) and the number of matching rows.
         """
         if not self.qdrant_collection:
-            return [], None
+            return FindingsPage([], None, 0)
 
         decoded = decode_cursor(cursor)
         raw_offset = decoded.get("o")
         offset = int(raw_offset) if raw_offset is not None else 0
         page_size = max(1, min(int(limit), 500))
 
+        rows = self._entity_source_rows(
+            entity_text=entity_text,
+            entity_type=entity_type,
+            entity_key=entity_key,
+            entity_merge_mode=entity_merge_mode,
+        )
+        page, next_offset, total = page_findings(rows, view or FindingsFilter(), offset=offset, limit=page_size)
+        return FindingsPage(page, encode_cursor(next_offset), total)
+
+    def facet_collection_ner_sources(
+        self,
+        *,
+        entity_text: str | None = None,
+        entity_type: str | None = None,
+        entity_key: str | None = None,
+        entity_merge_mode: EntityMergeMode = "orthographic",
+        view: FindingsFilter | None = None,
+    ) -> dict[str, Any]:
+        """Count an entity's source rows by document.
+
+        Args:
+            entity_text (str | None): See :meth:`iter_collection_ner_sources`.
+            entity_type (str | None): See :meth:`iter_collection_ner_sources`.
+            entity_key (str | None): See :meth:`iter_collection_ner_sources`.
+            entity_merge_mode (EntityMergeMode): See :meth:`iter_collection_ner_sources`.
+            view (FindingsFilter | None): The filter the counts are taken under.
+
+        Returns:
+            dict[str, Any]: See :func:`~docint.core.findings_view.facet_findings`.
+        """
+        rows = (
+            self._entity_source_rows(
+                entity_text=entity_text,
+                entity_type=entity_type,
+                entity_key=entity_key,
+                entity_merge_mode=entity_merge_mode,
+            )
+            if self.qdrant_collection
+            else []
+        )
+        return facet_findings(rows, view or FindingsFilter())
+
+    def _entity_source_rows(
+        self,
+        *,
+        entity_text: str | None,
+        entity_type: str | None,
+        entity_key: str | None,
+        entity_merge_mode: EntityMergeMode,
+    ) -> list[dict[str, Any]]:
+        """Return every source row naming one entity, or every row without one.
+
+        Args:
+            entity_text (str | None): See :meth:`iter_collection_ner_sources`.
+            entity_type (str | None): See :meth:`iter_collection_ner_sources`.
+            entity_key (str | None): See :meth:`iter_collection_ner_sources`.
+            entity_merge_mode (EntityMergeMode): See :meth:`iter_collection_ner_sources`.
+
+        Returns:
+            list[dict[str, Any]]: The matching source rows.
+        """
         sources = self.get_collection_ner()
 
         if entity_key and not (entity_text or entity_type):
@@ -12429,24 +12497,17 @@ class RAG:
                 else None
             )
             if alias_surfaces is not None:
-                filtered = _filter_sources_by_surfaces(
+                return _filter_sources_by_surfaces(
                     sources,
                     surfaces=alias_surfaces,
                     target_type=entity_type or "",
                 )
-            else:
-                filtered = _filter_sources_by_entity(
-                    sources,
-                    target_text=entity_text,
-                    target_type=entity_type or "",
-                )
-        else:
-            filtered = list(sources)
-
-        end = offset + page_size
-        page = filtered[offset:end]
-        next_cursor = encode_cursor(end) if end < len(filtered) else None
-        return page, next_cursor
+            return _filter_sources_by_entity(
+                sources,
+                target_text=entity_text,
+                target_type=entity_type or "",
+            )
+        return list(sources)
 
     def get_collection_hate_speech(self) -> list[dict[str, Any]]:
         """Return flagged hate-speech chunks from the selected collection.
@@ -12524,7 +12585,8 @@ class RAG:
         limit: int = 50,
         category: str | None = None,
         min_confidence: str | None = None,
-    ) -> tuple[list[dict[str, Any]], str | None]:
+        view: FindingsFilter | None = None,
+    ) -> FindingsPage:
         """Return one paginated slice of hate-speech findings.
 
         Filtering accepts a ``category`` (case-insensitive equality) and a
@@ -12541,29 +12603,48 @@ class RAG:
             min_confidence (str | None): Confidence threshold; matches are
                 returned in the original sort order from
                 :meth:`get_collection_hate_speech`.
+            view (FindingsFilter | None): Search, document, order and report
+                hiding applied on top.
 
         Returns:
-            tuple[list[dict[str, Any]], str | None]: The page of findings
-            and the next cursor token, or ``None`` when exhausted.
+            FindingsPage: The page of findings, the next cursor token
+            (``None`` when exhausted) and the number of matching findings.
         """
         if not self.qdrant_collection:
-            return [], None
+            return FindingsPage([], None, 0)
 
         decoded = decode_cursor(cursor)
         raw_offset = decoded.get("o")
         offset = int(raw_offset) if raw_offset is not None else 0
         page_size = max(1, min(int(limit), 500))
 
+        filtered = _filter_hate_speech(self._hate_speech_rows(), category=category, min_confidence=min_confidence)
+        page, next_offset, total = page_findings(filtered, view or FindingsFilter(), offset=offset, limit=page_size)
+        return FindingsPage(page, encode_cursor(next_offset), total)
+
+    def facet_hate_speech(self, *, view: FindingsFilter | None = None) -> dict[str, Any]:
+        """Count the hate-speech findings by category and by document.
+
+        Args:
+            view (FindingsFilter | None): The filter the counts are taken under.
+
+        Returns:
+            dict[str, Any]: See :func:`~docint.core.findings_view.facet_findings`.
+        """
+        rows = self._hate_speech_rows() if self.qdrant_collection else []
+        return facet_findings(rows, view or FindingsFilter())
+
+    def _hate_speech_rows(self) -> list[dict[str, Any]]:
+        """Return the active collection's hate-speech findings, cached.
+
+        Returns:
+            list[dict[str, Any]]: Every finding, in :meth:`get_collection_hate_speech`'s order.
+        """
         cached = self._hate_speech_cache.get(self.qdrant_collection)
         if cached is None:
             cached = self.get_collection_hate_speech()
             self._hate_speech_cache[self.qdrant_collection] = cached
-
-        filtered = _filter_hate_speech(cached, category=category, min_confidence=min_confidence)
-        end = offset + page_size
-        page = filtered[offset:end]
-        next_cursor = encode_cursor(end) if end < len(filtered) else None
-        return page, next_cursor
+        return cached
 
     def _entities_collection(self) -> str:
         """Return the hidden companion collection name for resolved entities.
@@ -12872,6 +12953,55 @@ class RAG:
             entity_type=entity_type,
             limit=max(1, int(limit)),
         )
+
+    def list_collection_ner_entities(
+        self,
+        *,
+        q: str = "",
+        entity_type: str | None = None,
+        sort: EntitySort = "mentions",
+        cursor: str | None = None,
+        limit: int = 100,
+        entity_merge_mode: EntityMergeMode = "orthographic",
+    ) -> dict[str, Any]:
+        """Return one page of the collection's entities, with counts.
+
+        Args:
+            q (str): Text an entity's name or one of its variants must match.
+            entity_type (str | None): Optional case-insensitive type filter.
+            sort (EntitySort): Row order.
+            cursor (str | None): Opaque cursor token from a previous call.
+            limit (int): Rows per page (clamped to ``[1, 500]``).
+            entity_merge_mode (EntityMergeMode): Entity clustering mode.
+
+        Returns:
+            dict[str, Any]: ``results``, ``next_cursor``, ``total`` and ``types``.
+        """
+        raw_offset = decode_cursor(cursor).get("o")
+        rows, next_offset, total, types = list_entities(
+            self._get_collection_ner_aggregate(entity_merge_mode=entity_merge_mode),
+            q=q,
+            entity_type=entity_type,
+            sort=sort,
+            offset=int(raw_offset) if raw_offset is not None else 0,
+            limit=max(1, min(int(limit), 500)),
+        )
+        return {"results": rows, "next_cursor": encode_cursor(next_offset), "total": total, "types": types}
+
+    def find_collection_ner_entity(
+        self, entity_key: str, *, entity_merge_mode: EntityMergeMode = "orthographic"
+    ) -> dict[str, Any] | None:
+        """Return the entity a ``"<text>::<type>"`` key names under any of its surfaces.
+
+        Args:
+            entity_key (str): The key, as the SPA builds it from a mention.
+            entity_merge_mode (EntityMergeMode): Entity clustering mode.
+
+        Returns:
+            dict[str, Any] | None: The merged entity row, ``None`` when the
+            collection holds no such entity.
+        """
+        return find_entity(self._get_collection_ner_aggregate(entity_merge_mode=entity_merge_mode), entity_key)
 
     def get_collection_ner_graph(
         self,

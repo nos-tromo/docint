@@ -335,6 +335,24 @@ class ReportManager:
                 return None
             return self._serialize_report(s, report)
 
+    def get_dedupe_keys(self, report_id: int, owner: str | None, *, collection: str) -> frozenset[str] | None:
+        """Return the dedupe keys a report holds, without decoding its snapshots.
+
+        Args:
+            report_id (int): The report id.
+            owner (str | None): The principal requesting the report.
+            collection (str): The request's collection, which the report must belong to.
+
+        Returns:
+            frozenset[str] | None: The keys, or ``None`` when the report is
+                missing, not owned by ``owner``, or in another collection.
+        """
+        with self._session_scope() as s:
+            report = s.get(Report, report_id)
+            if report is None or not _belongs(report, owner, collection):
+                return None
+            return frozenset(key for (key,) in s.query(ReportItem.dedupe_key).filter_by(report_id=report_id))
+
     def get_report_meta(self, report_id: int, owner: str | None) -> dict[str, Any] | None:
         """Return an owned report's identity without loading its items.
 

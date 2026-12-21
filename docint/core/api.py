@@ -86,9 +86,17 @@ from docint.core.extract.bundle import build_bundle, build_single
 from docint.core.extract.gather import scroll_collection
 from docint.core.extract.store import ExtractStore
 from docint.core.extract.units import Unit, partition, resolve_target
+from docint.core.findings_view import (
+    ENTITY_FINDING_PREFIX,
+    HATE_FINDING_PREFIX,
+    FindingsFilter,
+    FindingsSort,
+    select_findings,
+)
 from docint.core.ingest.ingestion_pipeline import NoSupportedFilesError
 from docint.core.ingest.preprocess import get_preprocess_pool, shutdown_preprocess_pool, submit_file
 from docint.core.jobs import IngestJobManager, IngestJobState, JobCancelled, JobStatus, PushEvent
+from docint.core.ner import EntitySort
 from docint.core.rag import RAG, EmptyIngestionError, IngestStats
 from docint.core.retention import (
     ExpiringItem,
@@ -2646,9 +2654,44 @@ class NERStatsOut(BaseModel):
 
 
 class NERSearchOut(BaseModel):
-    """Matching entities returned from a NER search query."""
+    """Matching entities returned from a NER search query.
+
+    ``next_cursor``, ``total`` and ``types`` (entities per type, whatever type
+    is filtered on) are filled in list mode only.
+    """
 
     results: list[dict[str, Any]] = []
+    next_cursor: str | None = None
+    total: int | None = None
+    types: list[dict[str, Any]] = []
+
+
+class HateSpeechCategoryFacetOut(BaseModel):
+    """How many findings one hate-speech category holds."""
+
+    category: str
+    count: int
+
+
+class DocumentFacetOut(BaseModel):
+    """How many findings one document holds, and how many the report has."""
+
+    key: str
+    file_hash: str | None = None
+    filename: str
+    count: int
+    in_report: int
+
+
+class FindingsFacetsOut(BaseModel):
+    """Counts of a findings table by category and document."""
+
+    total: int
+    matched: int
+    in_report: int = 0
+    categories: list[HateSpeechCategoryFacetOut] = []
+    documents: list[DocumentFacetOut] = []
+    documents_total: int
 
 
 class NERGraphOut(BaseModel):
@@ -4620,12 +4663,106 @@ def get_collection_ner(
     return {"sources": sources}
 
 
+class FindingsView(BaseModel):
+    """The search, order and report hiding a findings table asks for.
+
+    Shared by the two findings lists, their facets and their CSV exports, so
+    the rows on screen, the counts beside them and the exported file answer
+    the same question.
+    """
+
+    q: str | None = None
+    document: str | None = None
+    sort: FindingsSort | None = None
+    report_id: int | None = None
+    hide_in_report: bool = False
+
+    def narrows(self) -> bool:
+        """Return whether anything was asked for.
+
+        Returns:
+            bool: ``False`` for a request that carries none of the parameters.
+        """
+        return bool(self.q or self.document or self.sort or self.report_id is not None or self.hide_in_report)
+
+    def criteria(self) -> dict[str, Any]:
+        """Return the view as audit criteria.
+
+        Returns:
+            dict[str, Any]: Every parameter by name.
+        """
+        return self.model_dump()
+
+    def resolve(
+        self, *, key_prefix: str, collection: str | None, principal: Principal, category: str | None = None
+    ) -> FindingsFilter:
+        """Turn the view into a filter over finding rows.
+
+        Args:
+            key_prefix (str): What these findings' report dedupe keys start with.
+            collection (str | None): Caller's logical collection, which the report must belong to.
+            principal (Principal): The resolved request principal.
+            category (str | None): Hate-speech category.
+
+        Returns:
+            FindingsFilter: The filter.
+
+        Raises:
+            HTTPException: 404 when ``report_id`` names no report of the caller's in this collection.
+        """
+        keys: frozenset[str] | None = frozenset()
+        if self.report_id is not None:
+            keys = (
+                rag.ensure_report_manager().get_dedupe_keys(
+                    self.report_id, principal.effective_owner, collection=collection
+                )
+                if collection
+                else None
+            )
+        if keys is None:
+            raise HTTPException(status_code=404, detail="Report not found.")
+        return FindingsFilter(
+            q=self.q,
+            document=self.document,
+            category=category,
+            sort=self.sort,
+            report_keys=keys,
+            key_prefix=key_prefix,
+            hide_in_report=self.hide_in_report,
+        )
+
+
+def findings_view(
+    q: str | None = Query(default=None, max_length=500),
+    document: str | None = None,
+    sort: FindingsSort | None = None,
+    report_id: int | None = None,
+    hide_in_report: bool = False,
+) -> FindingsView:
+    """Read a :class:`FindingsView` from the query string.
+
+    Args:
+        q (str | None): Text a finding must contain: its passage, an image's
+            words, description or tags, the file name, the author, the reason.
+        document (str | None): Show one document, by a facet's ``key``.
+        sort (FindingsSort | None): ``source`` (document, then position),
+            ``time_asc``, ``time_desc`` (undated rows last) or ``category``.
+        report_id (int | None): The report ``in_report`` and ``hide_in_report`` refer to.
+        hide_in_report (bool): Leave out findings that report already holds.
+
+    Returns:
+        FindingsView: The parameters.
+    """
+    return FindingsView(q=q, document=document, sort=sort, report_id=report_id, hide_in_report=hide_in_report)
+
+
 @app.get("/collections/hate-speech", tags=["Query"])
 def get_collection_hate_speech(
     cursor: str | None = None,
     limit: int = Query(default=0, ge=0, le=500),
     category: str | None = None,
     min_confidence: str | None = None,
+    view: FindingsView = Depends(findings_view),  # noqa: B008 — FastAPI dependency marker
     collection: str | None = None,
     principal: Principal = Depends(resolve_principal),  # noqa: B008 — FastAPI dependency marker
     op: Operation = Depends(audited("query", "hate_speech.list")),  # noqa: B008 — FastAPI dependency marker
@@ -4636,9 +4773,9 @@ def get_collection_hate_speech(
 
     * **Legacy (default)**: ``cursor`` omitted and ``limit=0`` — returns the
       full list under ``{"results": [...]}``, matching the original shape.
-    * **Paginated**: any of ``cursor`` / ``limit`` / ``category`` /
-      ``min_confidence`` supplied — returns ``{"items": [...], "next_cursor":
-      ...}`` and uses the in-memory hate-speech cache for slicing.
+    * **Paginated**: any other parameter supplied — returns ``{"items": [...],
+      "next_cursor": ..., "total": ...}`` and uses the in-memory hate-speech
+      cache for slicing. ``total`` counts every finding the filter matches.
 
     Args:
         cursor (str | None): Opaque cursor token from a previous paginated call.
@@ -4646,6 +4783,7 @@ def get_collection_hate_speech(
         category (str | None): Optional case-insensitive category filter.
         min_confidence (str | None): Optional confidence floor (``low`` <
             ``medium`` < ``high``).
+        view (FindingsView): Search, document, order and report hiding.
         collection (str | None): Caller's logical collection; owner-gated and
             scoped per request, falling back to the process default when omitted.
         principal (Principal): The resolved request principal.
@@ -4653,11 +4791,17 @@ def get_collection_hate_speech(
 
     Returns:
         dict[str, Any]: Either the legacy ``{"results": ...}`` payload or a
-        paginated ``{"items": ..., "next_cursor": ...}`` envelope.
+        paginated ``{"items": ..., "next_cursor": ..., "total": ...}`` envelope.
     """
-    paginated = cursor is not None or limit > 0 or category is not None or min_confidence is not None
+    paginated = cursor is not None or limit > 0 or category is not None or min_confidence is not None or view.narrows()
     op.criteria.update(
-        {"category": category, "min_confidence": min_confidence, "limit": limit, "page": cursor is not None}
+        {
+            "category": category,
+            "min_confidence": min_confidence,
+            **view.criteria(),
+            "limit": limit,
+            "page": cursor is not None,
+        }
     )
     try:
         with _scoped_collection(collection, principal):
@@ -4665,14 +4809,15 @@ def get_collection_hate_speech(
                 results = rag.get_collection_hate_speech()
                 op.record(target=chunk_target(results))
                 return {"results": results}
-            items, next_cursor = rag.iter_hate_speech(
+            items, next_cursor, total = rag.iter_hate_speech(
                 cursor=cursor,
                 limit=limit or 50,
                 category=category,
                 min_confidence=min_confidence,
+                view=view.resolve(key_prefix=HATE_FINDING_PREFIX, collection=collection, principal=principal),
             )
             op.record(target=chunk_target(items))
-            return {"items": items, "next_cursor": next_cursor}
+            return {"items": items, "next_cursor": next_cursor, "total": total}
     except HTTPException:
         raise
     except InvalidCursorError as e:
@@ -4680,6 +4825,47 @@ def get_collection_hate_speech(
     except Exception as e:
         logger.opt(exception=e).error("Error fetching collection hate-speech results")
         raise HTTPException(status_code=500, detail="Request failed.") from e
+
+
+@app.get("/collections/hate-speech/facets", response_model=FindingsFacetsOut, tags=["Query"])
+def get_collection_hate_speech_facets(
+    category: str | None = None,
+    view: FindingsView = Depends(findings_view),  # noqa: B008 — FastAPI dependency marker
+    collection: str | None = None,
+    principal: Principal = Depends(resolve_principal),  # noqa: B008 — FastAPI dependency marker
+    op: Operation = Depends(audited("query", "hate_speech.facets")),  # noqa: B008 — FastAPI dependency marker
+) -> dict[str, Any]:
+    """Count the caller's hate-speech findings by category and by document.
+
+    Args:
+        category (str | None): Optional case-insensitive category filter.
+        view (FindingsView): Search, document and report hiding; the order is ignored.
+        collection (str | None): Caller's logical collection; owner-gated and
+            scoped per request, falling back to the process default when omitted.
+        principal (Principal): The resolved request principal.
+        op (Operation): The audited ``query`` operation.
+
+    Returns:
+        dict[str, Any]: The counts. Each breakdown ignores its own condition
+        and keeps the others.
+
+    Raises:
+        HTTPException: 400/404 from collection or report resolution; 500 on error.
+    """
+    try:
+        with _scoped_collection(collection, principal):
+            facets = rag.facet_hate_speech(
+                view=view.resolve(
+                    key_prefix=HATE_FINDING_PREFIX, collection=collection, principal=principal, category=category
+                )
+            )
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.opt(exception=e).error("Error counting collection hate-speech results")
+        raise HTTPException(status_code=500, detail="Request failed.") from e
+    op.record(target=document_target(facets["documents"]), criteria={"category": category, **view.criteria()})
+    return facets
 
 
 @app.get("/collections/ner/sources", tags=["Query"])
@@ -4690,6 +4876,7 @@ def get_collection_ner_sources(
     entity_text: str | None = None,
     entity_type: str | None = None,
     entity_merge_mode: Literal["orthographic", "exact", "resolved"] = Query(default="orthographic"),
+    view: FindingsView = Depends(findings_view),  # noqa: B008 — FastAPI dependency marker
     collection: str | None = None,
     principal: Principal = Depends(resolve_principal),  # noqa: B008 — FastAPI dependency marker
     op: Operation = Depends(audited("query", "ner.sources")),  # noqa: B008 — FastAPI dependency marker
@@ -4712,6 +4899,7 @@ def get_collection_ner_sources(
         entity_type (str | None): Explicit entity type/label.
         entity_merge_mode (Literal): Clustering mode; ``"resolved"`` includes
             sibling aliases of the canonical entity.
+        view (FindingsView): Search, document, order and report hiding.
         collection (str | None): Caller's logical collection; owner-gated and
             scoped per request, falling back to the process default when omitted.
         principal (Principal): The resolved request principal.
@@ -4719,17 +4907,19 @@ def get_collection_ner_sources(
             its search criteria.
 
     Returns:
-        dict[str, Any]: ``{"items": [...], "next_cursor": ...}``.
+        dict[str, Any]: ``{"items": [...], "next_cursor": ..., "total": ...}``;
+        ``total`` counts every row the filter matches.
     """
     try:
         with _scoped_collection(collection, principal):
-            items, next_cursor = rag.iter_collection_ner_sources(
+            items, next_cursor, total = rag.iter_collection_ner_sources(
                 cursor=cursor,
                 limit=limit,
                 entity_key=entity_key,
                 entity_text=entity_text,
                 entity_type=entity_type,
                 entity_merge_mode=entity_merge_mode,
+                view=view.resolve(key_prefix=ENTITY_FINDING_PREFIX, collection=collection, principal=principal),
             )
             op.record(
                 target=chunk_target(items),
@@ -4738,11 +4928,12 @@ def get_collection_ner_sources(
                     "entity_text": entity_text,
                     "entity_type": entity_type,
                     "entity_merge_mode": entity_merge_mode,
+                    **view.criteria(),
                     "limit": limit,
                     "page": cursor is not None,
                 },
             )
-            return {"items": items, "next_cursor": next_cursor}
+            return {"items": items, "next_cursor": next_cursor, "total": total}
     except HTTPException:
         raise
     except InvalidCursorError as e:
@@ -4750,6 +4941,63 @@ def get_collection_ner_sources(
     except Exception as e:
         logger.opt(exception=e).error("Error fetching collection NER sources")
         raise HTTPException(status_code=500, detail="Request failed.") from e
+
+
+@app.get("/collections/ner/sources/facets", response_model=FindingsFacetsOut, tags=["Query"])
+def get_collection_ner_source_facets(
+    entity_key: str | None = None,
+    entity_text: str | None = None,
+    entity_type: str | None = None,
+    entity_merge_mode: Literal["orthographic", "exact", "resolved"] = Query(default="orthographic"),
+    view: FindingsView = Depends(findings_view),  # noqa: B008 — FastAPI dependency marker
+    collection: str | None = None,
+    principal: Principal = Depends(resolve_principal),  # noqa: B008 — FastAPI dependency marker
+    op: Operation = Depends(audited("query", "ner.source_facets")),  # noqa: B008 — FastAPI dependency marker
+) -> dict[str, Any]:
+    """Count an entity's findings in the caller's collection by document.
+
+    Args:
+        entity_key (str | None): ``"<text>::<type>"`` shorthand.
+        entity_text (str | None): Explicit entity surface form.
+        entity_type (str | None): Explicit entity type/label.
+        entity_merge_mode (Literal): Clustering mode, as for ``/collections/ner/sources``.
+        view (FindingsView): Search, document and report hiding; the order is ignored.
+        collection (str | None): Caller's logical collection; owner-gated and
+            scoped per request, falling back to the process default when omitted.
+        principal (Principal): The resolved request principal.
+        op (Operation): The audited ``query`` operation.
+
+    Returns:
+        dict[str, Any]: The counts; ``categories`` is empty.
+
+    Raises:
+        HTTPException: 400/404 from collection or report resolution; 500 on error.
+    """
+    try:
+        with _scoped_collection(collection, principal):
+            facets = rag.facet_collection_ner_sources(
+                entity_key=entity_key,
+                entity_text=entity_text,
+                entity_type=entity_type,
+                entity_merge_mode=entity_merge_mode,
+                view=view.resolve(key_prefix=ENTITY_FINDING_PREFIX, collection=collection, principal=principal),
+            )
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.opt(exception=e).error("Error counting collection NER sources")
+        raise HTTPException(status_code=500, detail="Request failed.") from e
+    op.record(
+        target=document_target(facets["documents"]),
+        criteria={
+            "entity_key": entity_key,
+            "entity_text": entity_text,
+            "entity_type": entity_type,
+            "entity_merge_mode": entity_merge_mode,
+            **view.criteria(),
+        },
+    )
+    return facets
 
 
 @app.post("/collections/ner/warm", tags=["Query"])
@@ -4844,22 +5092,36 @@ def get_collection_ner_stats(
     return stats
 
 
-@app.get("/collections/ner/search", response_model=NERSearchOut, tags=["Query"])
+@app.get("/collections/ner/search", response_model=NERSearchOut, response_model_exclude_unset=True, tags=["Query"])
 def search_collection_ner_entities(
     q: str = "",
     entity_type: str | None = None,
     limit: int = 100,
+    sort: EntitySort | None = None,
+    cursor: str | None = None,
+    entity_key: str | None = None,
     entity_merge_mode: Literal["orthographic", "exact", "resolved"] = Query(default="orthographic"),
     collection: str | None = None,
     principal: Principal = Depends(resolve_principal),  # noqa: B008 — FastAPI dependency marker
     op: Operation = Depends(audited("query", "ner.search")),  # noqa: B008 — FastAPI dependency marker
-) -> dict[str, list[dict[str, Any]]]:
+) -> dict[str, Any]:
     """Search entities across the caller's collection.
+
+    Three modes:
+
+    * **Search (default)**: the best matches of ``q``, up to ``limit``.
+    * **List** (``sort`` or ``cursor`` supplied): one page of every entity
+      ``q`` narrows to, with ``next_cursor``, ``total`` and ``types``.
+    * **Lookup** (``entity_key`` supplied): the one entity that key names under
+      any of its surfaces, or an empty ``results``.
 
     Args:
         q (str): Substring query applied to entity text.
         entity_type (str | None): Optional case-insensitive type filter.
-        limit (int): Maximum number of rows to return.
+        limit (int): Maximum number of rows to return, or the page size in list mode.
+        sort (EntitySort | None): List order: ``mentions``, ``name`` or ``documents``.
+        cursor (str | None): Opaque cursor token from a previous list call.
+        entity_key (str | None): ``"<text>::<type>"`` of the entity to look up.
         entity_merge_mode (Literal["orthographic", "exact", "resolved"]): Entity clustering mode used for
             derived views ("resolved" groups by durable canonical entity id).
         collection (str | None): Caller's logical collection; owner-gated and
@@ -4868,29 +5130,54 @@ def search_collection_ner_entities(
         op (Operation): The audited ``query`` operation; ``q`` is its search criterion.
 
     Returns:
-        dict[str, list[dict]]: Dictionary containing matched entities.
+        dict[str, Any]: The matched entities under ``results``, and the list fields.
 
     Raises:
         HTTPException: 400/404 from collection resolution; 500 on error.
     """
     try:
         with _scoped_collection(collection, principal):
-            results = rag.search_collection_ner_entities(
-                q=q,
-                entity_type=entity_type,
-                limit=limit,
-                entity_merge_mode=entity_merge_mode,
-            )
+            if entity_key is not None:
+                entity = rag.find_collection_ner_entity(entity_key, entity_merge_mode=entity_merge_mode)
+                payload: dict[str, Any] = {"results": [entity] if entity else []}
+            elif sort is not None or cursor is not None:
+                payload = rag.list_collection_ner_entities(
+                    q=q,
+                    entity_type=entity_type,
+                    sort=sort or "mentions",
+                    cursor=cursor,
+                    limit=limit,
+                    entity_merge_mode=entity_merge_mode,
+                )
+            else:
+                payload = {
+                    "results": rag.search_collection_ner_entities(
+                        q=q,
+                        entity_type=entity_type,
+                        limit=limit,
+                        entity_merge_mode=entity_merge_mode,
+                    )
+                }
     except HTTPException:
         raise
+    except InvalidCursorError as e:
+        raise HTTPException(status_code=400, detail="Invalid request.") from e
     except Exception as e:
         logger.opt(exception=e).error("Error searching collection entities")
         raise HTTPException(status_code=500, detail="Request failed.") from e
     op.record(
-        target=entity_target(results),
-        criteria={"q": q, "entity_type": entity_type, "limit": limit, "entity_merge_mode": entity_merge_mode},
+        target=entity_target(payload["results"]),
+        criteria={
+            "q": q,
+            "entity_type": entity_type,
+            "entity_key": entity_key,
+            "limit": limit,
+            "sort": sort,
+            "page": cursor is not None,
+            "entity_merge_mode": entity_merge_mode,
+        },
     )
-    return {"results": results}
+    return payload
 
 
 @app.get("/collections/ner/graph", response_model=NERGraphOut, tags=["Query"])
@@ -5507,6 +5794,7 @@ def export_ner_sources_csv(
     entity_text: str | None = None,
     entity_type: str | None = None,
     entity_merge_mode: Literal["orthographic", "exact", "resolved"] = Query(default="orthographic"),
+    view: FindingsView = Depends(findings_view),  # noqa: B008 — FastAPI dependency marker
     principal: Principal = Depends(resolve_principal),  # noqa: B008 — FastAPI dependency marker
     op: Operation = Depends(audited("disclose", "export.ner_sources_csv")),  # noqa: B008 — FastAPI dependency marker
 ) -> StreamingResponse:
@@ -5536,14 +5824,16 @@ def export_ner_sources_csv(
     rows: list[dict[str, Any]] = []
     sources: list[dict[str, Any]] = []
     with _scoped_collection(name, principal):
+        findings_filter = view.resolve(key_prefix=ENTITY_FINDING_PREFIX, collection=name, principal=principal)
         cursor: str | None = None
         while True:
-            page, cursor = rag.iter_collection_ner_sources(
+            page, cursor, _ = rag.iter_collection_ner_sources(
                 cursor=cursor,
                 limit=500,
                 entity_text=entity_text,
                 entity_type=entity_type,
                 entity_merge_mode=entity_merge_mode,
+                view=findings_filter,
             )
             for source in page:
                 sources.append(source)
@@ -5552,7 +5842,12 @@ def export_ner_sources_csv(
                 break
     op.record(
         target=chunk_target(sources),
-        criteria={"entity_text": entity_text, "entity_type": entity_type, "entity_merge_mode": entity_merge_mode},
+        criteria={
+            "entity_text": entity_text,
+            "entity_type": entity_type,
+            "entity_merge_mode": entity_merge_mode,
+            **view.criteria(),
+        },
         recipient="download:csv",
     )
 
@@ -5568,6 +5863,7 @@ def export_hate_speech_csv(
     name: str,
     category: str | None = None,
     min_confidence: str | None = None,
+    view: FindingsView = Depends(findings_view),  # noqa: B008 — FastAPI dependency marker
     principal: Principal = Depends(resolve_principal),  # noqa: B008 — FastAPI dependency marker
     op: Operation = Depends(audited("disclose", "export.hate_speech_csv")),  # noqa: B008 — FastAPI dependency marker
 ) -> StreamingResponse:
@@ -5583,14 +5879,17 @@ def export_hate_speech_csv(
     from docint.utils.csv_stream import HATE_SPEECH_COLUMNS, hate_speech_row, stream_csv
 
     with _scoped_collection(name, principal):
-        findings = _filter_hate_speech(
-            rag.get_collection_hate_speech(),
-            category=category,
-            min_confidence=min_confidence,
+        findings = select_findings(
+            _filter_hate_speech(
+                rag.get_collection_hate_speech(),
+                category=category,
+                min_confidence=min_confidence,
+            ),
+            view.resolve(key_prefix=HATE_FINDING_PREFIX, collection=name, principal=principal),
         )
     op.record(
         target=chunk_target(findings),
-        criteria={"category": category, "min_confidence": min_confidence},
+        criteria={"category": category, "min_confidence": min_confidence, **view.criteria()},
         recipient="download:csv",
     )
 

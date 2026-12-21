@@ -1,13 +1,9 @@
 /**
  * Entity selection keys.
  *
- * The Analysis screen indexes entities by a `${text}::${type}` shorthand, and
- * the backend resolves that key against its aggregate. The aggregate is merged
- * *orthographically* by default (`Africa`, `africa`, and `AFRICA` collapse into
- * one row), so a key built from a raw chunk surface — as a chat entity pill
- * does — often names the same entity under a different surface. Matching only
- * on the literal string would strand those clicks on an empty or unrelated
- * selection, and it would do so precisely for the entities the merge collapses.
+ * The Analysis screen names an entity by a `${text}::${type}` key. A key built
+ * from a raw chunk surface — as a chat entity pill does — may spell the entity
+ * differently from the merged list, so the server resolves it (`useEntity`).
  */
 
 export interface EntityLike {
@@ -27,56 +23,26 @@ export function entityKey(text: string | null | undefined, type: string | null |
 }
 
 /**
- * Split a selection key back into its surface and type.
+ * Read a selection key back into the least an entity row can be.
  *
  * @param key - A `${text}::${type}` key.
- * @returns The parts, or null when the key is malformed.
+ * @returns The entity with no counts, or null when the key is malformed.
  */
-function splitKey(key: string): { text: string; type: string } | null {
+export function entityFromKey(key: string): { text: string; type: string; mentions: number } | null {
   const idx = key.lastIndexOf('::')
   if (idx < 0) return null
-  return { text: key.slice(0, idx), type: key.slice(idx + 2) }
+  return { text: key.slice(0, idx), type: key.slice(idx + 2), mentions: 0 }
 }
 
 /**
- * Compact a surface the way the backend's `orthographic` merge mode does:
- * drop every non-alphanumeric character and casefold.
+ * Name an entity as the backend's exports and report snapshots do, `text [TYPE]`.
  *
- * @param value - A surface form.
- * @returns The compacted form.
+ * The 'Unlabeled' fallback is protocol data (it matches the backend's own
+ * fallback), not UI chrome, and must stay untranslated.
+ *
+ * @param entity - The entity.
+ * @returns The label.
  */
-function compact(value: string): string {
-  return value.replace(/[^\p{L}\p{N}]/gu, '').toLowerCase()
-}
-
-/**
- * Resolve a selection key to the matching key in a loaded entity aggregate.
- *
- * Tries exact, then case-insensitive, then orthographically-compacted
- * matching. The type must match exactly at every rung — two entities sharing a
- * surface under different types are different entities.
- *
- * @param key - The requested selection key, e.g. from a chat entity pill.
- * @param candidates - Entities currently loaded for the active collection.
- * @returns The aggregate's own key for that entity, or null when it holds none.
- */
-export function resolveEntityKey(key: string | null | undefined, candidates: EntityLike[]): string | null {
-  if (!key) return null
-  const wanted = splitKey(key)
-  if (!wanted) return null
-
-  const sameType = candidates.filter((c) => (c.type ?? '') === wanted.type)
-  if (sameType.length === 0) return null
-
-  const exact = sameType.find((c) => (c.text ?? '') === wanted.text)
-  if (exact) return entityKey(exact.text, exact.type)
-
-  const folded = wanted.text.toLowerCase()
-  const caseInsensitive = sameType.find((c) => (c.text ?? '').toLowerCase() === folded)
-  if (caseInsensitive) return entityKey(caseInsensitive.text, caseInsensitive.type)
-
-  const compacted = compact(wanted.text)
-  if (!compacted) return null
-  const orthographic = sameType.find((c) => compact(c.text ?? '') === compacted)
-  return orthographic ? entityKey(orthographic.text, orthographic.type) : null
+export function entityLabelOf(entity: EntityLike): string {
+  return `${entity.text ?? ''} [${entity.type || 'Unlabeled'}]`
 }

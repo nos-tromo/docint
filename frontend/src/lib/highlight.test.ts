@@ -17,6 +17,12 @@ describe('highlightSegments', () => {
 
     expect(marked).toEqual(['European Union'])
   })
+
+  it('matches a term across a line break, as the server search does', () => {
+    const marked = highlightSegments('the old\n  harbour', ['old harbour']).filter((s) => s.highlight)
+
+    expect(marked).toEqual([{ text: 'old\n  harbour', highlight: true }])
+  })
 })
 
 describe('keywordSegments', () => {

@@ -78,13 +78,13 @@ describe('referenceMetadataPills', () => {
     expect(pills).toEqual([{ key: 'network', value: 'Instagram' }])
   })
 
-  it('trims fractional seconds off timestamps', () => {
+  it('writes timestamps the way the active language does', () => {
     const pills = referenceMetadataPills({
       posting_timestamp: '2025-09-17 15:15:30.000000',
       timestamp: '2026-02-14'
-    })
-    expect(pills).toContainEqual({ key: 'posting_timestamp', value: '2025-09-17 15:15:30' })
-    expect(pills).toContainEqual({ key: 'timestamp', value: '2026-02-14' })
+    }, undefined, 'de')
+    expect(pills).toContainEqual({ key: 'posting_timestamp', value: '17.09.2025, 15:15:30' })
+    expect(pills).toContainEqual({ key: 'timestamp', value: '14.02.2026' })
   })
 
   it('renders URLs as link pills with the open-link label', () => {

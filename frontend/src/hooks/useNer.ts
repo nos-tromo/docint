@@ -1,13 +1,9 @@
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import {
-  getHateSpeechPage,
-  getIeStats,
-  getNerGraph,
-  getNerSourcesPage,
-  getNerStats
-} from '@/api/collections'
-import { useActiveCollection } from '@/hooks/useActiveCollection'
-import { ENTITY_MERGE_MODE } from '@/api/types'
+import { useCallback } from 'react'
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
+import { findEntity, getEntityListPage, getIeStats, getNerGraph, getNerStats } from '@/api/collections'
+import { useActiveCollection, type CollectionScope } from '@/hooks/useActiveCollection'
+import { sameKeyPart } from '@/hooks/useFindings'
+import { ENTITY_MERGE_MODE, type EntitySort, type NerEntityRow } from '@/api/types'
 
 export function useNerStats(params: Parameters<typeof getNerStats>[0]) {
   const scope = useActiveCollection()
@@ -40,47 +36,63 @@ export function useNerGraph(params: { topKNodes: number; enabled?: boolean }) {
   })
 }
 
-/**
- * Paginated source rows for one entity. ``entityKey`` is the
- * ``${text}::${type}`` shorthand emitted by ``Analysis.tsx``'s ``keyOf`` so the
- * hook fires only when a concrete entity is selected — this is the lazy
- * counterpart to the deleted ``useNer`` hook that previously triggered a
- * full-collection scroll on every collection switch.
- */
-export function useNerSources(entityKey: string | null) {
+/** Entities one page of the entity list holds. */
+const ENTITY_PAGE_SIZE = 100
+
+/** The collection's entities, narrowed and ordered by the server, page by page. */
+export function useEntityList(params: { q: string; type: string; sort: EntitySort }) {
   const scope = useActiveCollection()
   const { collection } = scope
+  const { q, type, sort } = params
   return useInfiniteQuery({
-    queryKey: ['ner-sources', scope, entityKey, ENTITY_MERGE_MODE],
+    queryKey: ['ner-entities', scope, ENTITY_MERGE_MODE, { q, type, sort }],
     queryFn: ({ pageParam }) =>
-      getNerSourcesPage({
-        cursor: pageParam as string | null,
-        limit: 50,
-        entity_key: entityKey ?? undefined,
+      getEntityListPage({
+        q: q || undefined,
+        entity_type: type || undefined,
+        sort,
+        cursor: pageParam,
+        limit: ENTITY_PAGE_SIZE,
         entity_merge_mode: ENTITY_MERGE_MODE,
         collection: collection ?? undefined
       }),
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.next_cursor,
-    enabled: !!collection && !!entityKey
+    enabled: !!collection,
+    placeholderData: (previous, previousQuery) =>
+      sameKeyPart(previousQuery?.queryKey[1], scope) ? previous : undefined
   })
 }
 
-export function useHateSpeechPages() {
+const entityKeyOf = (scope: CollectionScope, key: string | null) =>
+  ['ner-entity', scope, ENTITY_MERGE_MODE, key] as const
+
+/**
+ * The entity a selection key names, under whatever spelling it was built from.
+ *
+ * A key from a chat pill or the graph carries a mention's own surface, and may
+ * name an entity no loaded list page holds, so the server resolves it.
+ */
+export function useEntity(key: string | null) {
   const scope = useActiveCollection()
   const { collection } = scope
-  return useInfiniteQuery({
-    queryKey: ['hate-speech-pages', scope],
-    queryFn: ({ pageParam }) =>
-      getHateSpeechPage({
-        cursor: pageParam as string | null,
-        limit: 50,
+  return useQuery({
+    queryKey: entityKeyOf(scope, key),
+    queryFn: () =>
+      findEntity({
+        entity_key: key as string,
+        entity_merge_mode: ENTITY_MERGE_MODE,
         collection: collection ?? undefined
       }),
-    initialPageParam: null as string | null,
-    getNextPageParam: (last) => last.next_cursor,
-    enabled: !!collection
+    enabled: !!collection && !!key
   })
+}
+
+/** Hand {@link useEntity} a row already in hand, so choosing it from the list asks nothing. */
+export function useRememberEntity(): (key: string, row: NerEntityRow) => void {
+  const qc = useQueryClient()
+  const scope = useActiveCollection()
+  return useCallback((key, row) => void qc.setQueryData(entityKeyOf(scope, key), row), [qc, scope])
 }
 
 export function useIeStats() {

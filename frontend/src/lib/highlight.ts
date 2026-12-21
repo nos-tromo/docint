@@ -22,7 +22,8 @@ export function highlightSegments(text: string, terms: string[]): HighlightSegme
     const lowered = term.toLowerCase()
     if (seen.has(lowered)) continue
     seen.add(lowered)
-    escaped.push(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    // Any run of whitespace matches any other, as the server's search reads it.
+    escaped.push(term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+'))
   }
   const pattern = new RegExp(`(${escaped.join('|')})`, 'gi')
 

@@ -74,11 +74,13 @@ instead of the frame carrying the result; a queued job is marked failed
 | `GET`  | `/summarize` | `Query` | Read-only: the cached summary (`200`) or `204` when there is none. Never queues. |
 | `GET`  | `/collections/ner` | `Query` | Full NER dump for the active collection. |
 | `GET`  | `/collections/ner/stats` | `Query` | Aggregated NER statistics. |
-| `GET`  | `/collections/ner/search` | `Query` | Search for entities by name/pattern. |
+| `GET`  | `/collections/ner/search` | `Query` | Search, list or look up entities. |
 | `GET`  | `/collections/ner/graph` | `Query` | Derived entity graph (nodes + edges) for the active collection. |
 | `GET`  | `/collections/ner/sources` | `Query` | One page of NER-bearing source rows; always paginated, optionally entity-filtered. |
+| `GET`  | `/collections/ner/sources/facets` | `Query` | The same rows, counted by document. |
 | `POST` | `/collections/ner/warm` | `Query` | Pre-warm the NER aggregate cache after a collection switch. |
 | `GET`  | `/collections/hate-speech` | `Query` | Hate-speech findings for the active collection. |
+| `GET`  | `/collections/hate-speech/facets` | `Query` | The same findings, counted by category and by document. |
 | `POST` | `/collections/entities/resolve` | `Query` | Merge duplicate / semantically-similar entities into durable canonicals. |
 | `GET`  | `/collections/documents` | `Query` | List documents in a collection. |
 | `GET`  | `/collections/documents/count` | `Query` | Number of unique documents in the collection (dashboard KPI). |
@@ -760,8 +762,26 @@ Response (`NERStatsOut`):
 
 ### `GET /collections/ner/search`
 
-Accepts a query string and returns matching entity records as
-`NERSearchOut` (`{"results": [...]}`).
+Entities of the collection, as `NERSearchOut`. The parameters choose one of
+three modes (`entity_type` applies to the first two):
+
+- **Search** (default) — the best matches of `q`, up to `limit` (default
+  `100`): `{"results": [...]}`.
+- **List** — with `sort` (`mentions`, `name` or `documents`) or `cursor`: one
+  page of every entity whose name or one of whose variants `q` matches, plus
+  `next_cursor`, `total`, and `types`, which counts the entities per type under
+  `q` whatever `entity_type` says.
+- **Lookup** — with `entity_key` (`"<text>::<type>"`): the entity that key names
+  under any of its spellings, or an empty `results`.
+
+```json
+{
+  "results": [{"text": "Acme", "type": "ORG", "mentions": 9, "source_count": 3}],
+  "next_cursor": null,
+  "total": 1,
+  "types": [{"type": "ORG", "count": 1}]
+}
+```
 
 ### `GET /collections/ner/graph`
 
@@ -791,7 +811,52 @@ canonical entity's sibling aliases, so the drill-down matches the merged
 mention count. A row judged from an image also carries the image's parts
 apart: `ocr_text` (the words printed in it, one line per line, blank lines
 dropped), `image_description` and `image_tags`, each only when present.
-`chunk_text` stays the text NER read.
+`chunk_text` stays the text NER read. The rows can be searched and ordered, see
+[Narrowing the findings](#narrowing-the-findings); `total` counts them across
+every page.
+
+### `GET /collections/ner/sources/facets`
+
+Counts the rows `GET /collections/ner/sources` returns for the same parameters;
+see [Narrowing the findings](#narrowing-the-findings).
+
+### Narrowing the findings
+
+`GET /collections/ner/sources`, `GET /collections/hate-speech`, their `/facets`
+and their CSV exports take the same parameters, so the rows, the counts and the
+file answer the same question:
+
+| Parameter | Meaning |
+|---|---|
+| `q` | Text a row must contain, up to 500 characters, ignoring case and line breaks: in its text, file name or author, an image's words, description and tags, or a hate-speech finding's reason. |
+| `document` | One document, by its `key` from the facets: the file hash, or the file name of a row without one. |
+| `sort` | `source` (document, then position in it), `time_desc`, `time_asc` (the posting's timestamp; rows without one last) or `category`. Without it the rows keep the stored order. Facets ignore it. |
+| `report_id` | A report of the caller's in this collection, else `404`. Alone it only adds `in_report` to the facets. |
+| `hide_in_report` | With `report_id`: leaves out the findings that report holds. |
+
+A cursor counts positions before that hiding, so findings added to the report
+between two pages do not make the next page skip any.
+
+The facets answer:
+
+```json
+{
+  "total": 412,
+  "matched": 37,
+  "in_report": 5,
+  "categories": [{"category": "religion", "count": 30}, {"category": "gender", "count": 21}],
+  "documents": [{"key": "<file_hash>", "file_hash": "<file_hash>", "filename": "letter.pdf", "count": 12, "in_report": 3}],
+  "documents_total": 9
+}
+```
+
+`total` counts the findings before any of these parameters, `matched` those they
+leave. `in_report` counts the findings these parameters match that the report of
+`report_id` holds, whether `hide_in_report` leaves them out or not, and is `0`
+without a report. Each breakdown ignores its own parameter and keeps the others, so the
+categories above still list what choosing another one would show. `categories`
+stays empty for entity findings. `documents` is cut at 1000, most findings
+first; `documents_total` counts them all.
 
 ### `POST /collections/ner/warm`
 
@@ -806,7 +871,15 @@ Returns the list of chunks flagged by hate-speech detection as
 `HateSpeechOut`. Each row's `basis` is `image` when the verdict was judged
 from an image's printed words, description and tags, and `text` otherwise.
 An image's row carries those parts apart as `ocr_text`, `image_description`
-and `image_tags`, like the NER source rows.
+and `image_tags`, like the NER source rows. `category` and `min_confidence`
+filter the findings; the parameters under
+[Narrowing the findings](#narrowing-the-findings) search and order them, and
+`total` counts them across every page.
+
+### `GET /collections/hate-speech/facets`
+
+Counts those findings by category and by document; see
+[Narrowing the findings](#narrowing-the-findings). Takes `category` as well.
 
 ### `GET /collections/documents`
 
@@ -844,8 +917,8 @@ is not owned by the caller.
 |---|---|---|
 | `GET /collections/{name}/export/documents.csv` | One row per document, read from `RAG.list_documents()`. | `DOCUMENT_COLUMNS` |
 | `GET /collections/{name}/export/entities.csv` | Top entities by mention frequency (`rank,entity,type,mentions`), mirroring the CLI's `query --entities`. Query params: `top_k` (default `50`), `min_mentions` (default `1`), `entity_type`, `entity_merge_mode`. | `ENTITY_STATS_COLUMNS` |
-| `GET /collections/{name}/export/hate-speech.csv` | The hate-speech findings table, filtered by the same logic as `GET /collections/hate-speech`. Query params: `category`, `min_confidence`. | `HATE_SPEECH_COLUMNS` |
-| `GET /collections/{name}/export/ner-sources.csv` | Per-source entity findings — the rows the SPA's entity inspector shows. Query params: the same `entity_key`, `entity_text`, `entity_type` and `entity_merge_mode` as `GET /collections/ner/sources`. | `NER_SOURCE_COLUMNS` |
+| `GET /collections/{name}/export/hate-speech.csv` | The hate-speech findings table, filtered by the same logic as `GET /collections/hate-speech`. Query params: `category`, `min_confidence`, and those under [Narrowing the findings](#narrowing-the-findings). | `HATE_SPEECH_COLUMNS` |
+| `GET /collections/{name}/export/ner-sources.csv` | Per-source entity findings — the rows the SPA's entity inspector shows. Query params: the same `entity_key`, `entity_text`, `entity_type` and `entity_merge_mode` as `GET /collections/ner/sources`, and those under [Narrowing the findings](#narrowing-the-findings). | `NER_SOURCE_COLUMNS` |
 
 Both findings exports end with `ocr_text`, `image_description` and
 `image_tags` (tags comma-separated), filled for a finding judged from an image

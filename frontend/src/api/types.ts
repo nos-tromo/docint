@@ -492,6 +492,43 @@ export interface NerEntityMention {
   key?: string
 }
 
+export type FindingsSort = 'source' | 'time_asc' | 'time_desc' | 'category'
+
+export type EntitySort = 'mentions' | 'name' | 'documents'
+
+/** How many findings one document holds, and how many of them the report has. */
+export interface DocumentFacet {
+  /** What `document` filters by: the file hash, or the name of a file without one. */
+  key: string
+  file_hash: string | null
+  filename: string
+  count: number
+  in_report: number
+}
+
+/** Counts of a findings table; each breakdown ignores its own filter and keeps the others. */
+export interface FindingsFacets {
+  /** Findings before any filter. */
+  total: number
+  /** Findings the filter shows. */
+  matched: number
+  /** Findings the filter matches that the report holds, hidden or not. */
+  in_report: number
+  categories: { category: string; count: number }[]
+  documents: DocumentFacet[]
+  /** More than `documents` holds when the server cut the list. */
+  documents_total: number
+}
+
+/** One page of the collection's entities. */
+export interface EntityListPage {
+  results: NerEntityRow[]
+  next_cursor: string | null
+  total: number
+  /** Entities per type under the search, whatever type is filtered on. */
+  types: { type: string; count: number }[]
+}
+
 export interface NerSourceRow {
   chunk_id?: string
   chunk_text?: string

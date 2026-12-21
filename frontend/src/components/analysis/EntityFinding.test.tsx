@@ -11,8 +11,6 @@ import { clearAllPurposes, setPurpose } from '@infra/ui'
 import { PURPOSE_SCOPE } from '@/api/client'
 import { captureDownloads, fileResponse } from '@/test/downloads'
 
-const GRID = '2.5rem 1fr 1fr 2fr 6rem'
-
 beforeEach(() => {
   useUiStore.setState({
     selectedCollection: 'test-collection',
@@ -24,7 +22,7 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks())
 
 describe('EntityFinding', () => {
-  it('renders filetype and reader as pills; drops score, chunk id and file hash', () => {
+  it('renders filetype and reader as one metadata line; drops score, chunk id and file hash', () => {
     const source: NerSourceRow = {
       chunk_id: 'chunk-42',
       filename: 'paper.pdf',
@@ -41,19 +39,17 @@ describe('EntityFinding', () => {
     render(
       <QueryClientProvider client={qc}>
         <EntityFinding
-          index={1}
           source={source}
           highlightTerms={['fox']}
           selectedTypeLower="animal"
-          gridTemplate={GRID}
         />
       </QueryClientProvider>
     )
     // Source column.
     expect(screen.getByText('paper.pdf')).toBeInTheDocument()
     expect(screen.getByText('page 7')).toBeInTheDocument()
-    // Metadata is a curated pill list.
-    const pills = screen.getByTestId('metadata-pills')
+    // Metadata is a curated line.
+    const pills = screen.getByTestId('metadata-line')
     // Retrieval scores are export-only — they carry no meaning for a reader
     // scanning findings, so the UI drops them.
     expect(within(pills).queryByText('Score')).not.toBeInTheDocument()
@@ -84,11 +80,9 @@ describe('EntityFinding', () => {
     render(
       <QueryClientProvider client={qc}>
         <EntityFinding
-          index={1}
           source={source}
           highlightTerms={['Berlin']}
           selectedTypeLower="loc"
-          gridTemplate={GRID}
         />
       </QueryClientProvider>
     )
@@ -108,7 +102,6 @@ describe('EntityFinding', () => {
     render(
       <QueryClientProvider client={qc}>
         <EntityFinding
-          index={1}
           source={{
             chunk_id: 'c1',
             filename: 'a.pdf',
@@ -117,7 +110,6 @@ describe('EntityFinding', () => {
           }}
           highlightTerms={['Berlin']}
           selectedTypeLower="loc"
-          gridTemplate={GRID}
         />
       </QueryClientProvider>
     )
@@ -126,15 +118,65 @@ describe('EntityFinding', () => {
     expect(within(mentions).queryByText(/×\d/)).not.toBeInTheDocument()
   })
 
+  it('drops a mention pill that only repeats the entity the table is headed with', () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const finding = (entities: NerSourceRow['entities']) => (
+      <QueryClientProvider client={qc}>
+        <EntityFinding
+          source={{ chunk_id: 'c1', filename: 'a.pdf', chunk_text: 'Berlin.', entities }}
+          highlightTerms={['Berlin', 'Berlin City']}
+          selectedTypeLower="loc"
+          selectedText="Berlin"
+        />
+      </QueryClientProvider>
+    )
+    const { rerender } = render(finding([{ text: 'berlin', type: 'LOC' }]))
+    expect(screen.queryByLabelText(/matched mentions/i)).not.toBeInTheDocument()
+
+    // Another spelling of it says something the heading does not.
+    rerender(
+      finding([
+        { text: 'Berlin', type: 'LOC' },
+        { text: 'Berlin City', type: 'LOC' }
+      ])
+    )
+    const pills = within(screen.getByLabelText(/matched mentions/i)).getAllByRole('listitem')
+    expect(pills.map((pill) => pill.textContent)).toEqual(['Berlin City· Place'])
+
+    // So does how often it occurs.
+    rerender(
+      finding([
+        { text: 'Berlin', type: 'LOC' },
+        { text: 'Berlin', type: 'LOC' }
+      ])
+    )
+    expect(within(screen.getByLabelText(/matched mentions/i)).getByText(/×2/)).toBeInTheDocument()
+  })
+
+  it("leaves the file's name and preview to the document heading it stands under", () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={qc}>
+        <EntityFinding
+          grouped
+          source={{ chunk_id: 'c1', filename: 'a.pdf', file_hash: 'abc123', page: 4, chunk_text: 'Berlin.', entities: [] }}
+          highlightTerms={['Berlin']}
+        />
+      </QueryClientProvider>
+    )
+    const row = screen.getByTestId('entity-finding-row')
+    expect(row).not.toHaveTextContent('a.pdf')
+    expect(row).toHaveTextContent('page 4')
+    expect(within(row).queryByRole('button', { name: /a\.pdf/ })).not.toBeInTheDocument()
+  })
+
   it('opens the shared preview dialog only when collection and file_hash are present', async () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const { rerender } = render(
       <QueryClientProvider client={qc}>
         <EntityFinding
-          index={1}
           source={{ chunk_id: 'c', filename: 'a.pdf', file_hash: 'hash', chunk_text: 't', entities: [] }}
           highlightTerms={[]}
-          gridTemplate={GRID}
         />
       </QueryClientProvider>
     )
@@ -151,10 +193,8 @@ describe('EntityFinding', () => {
     rerender(
       <QueryClientProvider client={qc}>
         <EntityFinding
-          index={1}
           source={{ chunk_id: 'c', filename: 'a.pdf', chunk_text: 't', entities: [] }}
           highlightTerms={[]}
-          gridTemplate={GRID}
         />
       </QueryClientProvider>
     )
@@ -166,10 +206,8 @@ describe('EntityFinding', () => {
     render(
       <QueryClientProvider client={qc}>
         <EntityFinding
-          index={1}
           source={{ chunk_id: 'c', filename: 'a.pdf', chunk_text: 'x'.repeat(300), entities: [] }}
           highlightTerms={[]}
-          gridTemplate={GRID}
         />
       </QueryClientProvider>
     )
@@ -182,12 +220,10 @@ describe('EntityFinding', () => {
     render(
       <QueryClientProvider client={qc}>
         <EntityFinding
-          index={1}
           source={{ chunk_id: 'c', filename: 'a.pdf', chunk_text: 't', entities: [] }}
           highlightTerms={[]}
           entityLabel="fox [ANIMAL]"
           reportDedupeKeys={new Set()}
-          gridTemplate={GRID}
         />
       </QueryClientProvider>
     )
@@ -209,10 +245,8 @@ describe('EntityFinding', () => {
     render(
       <QueryClientProvider client={qc}>
         <EntityFinding
-          index={1}
           source={{ chunk_id: 'c', filename: 'a.pdf', chunk_text: 'Original chunk text.', entities: [] }}
           highlightTerms={[]}
-          gridTemplate={GRID}
         />
       </QueryClientProvider>
     )
@@ -246,10 +280,8 @@ describe('EntityFinding', () => {
     render(
       <QueryClientProvider client={qc}>
         <EntityFinding
-          index={1}
           source={{ chunk_id: 'c', filename: 'a.pdf', chunk_text: 'Already English text.', entities: [] }}
           highlightTerms={[]}
-          gridTemplate={GRID}
         />
       </QueryClientProvider>
     )
@@ -270,15 +302,13 @@ describe('EntityFinding', () => {
 })
 
 it('breaks unbreakable metadata values instead of overflowing the column', () => {
-  // Same regression class as HateSpeechTable: the pills cell wraps each
-  // value with `break-all` instead of relying on a plain `1fr` value track,
-  // which does not shrink below an unbreakable value's min-content width.
+  // Same regression class as HateSpeechTable: the value itself may break
+  // anywhere, so it never holds its column open at its min-content width.
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const longValue = 'x'.repeat(160)
   render(
     <QueryClientProvider client={qc}>
       <EntityFinding
-        index={1}
         source={
           {
             filename: 'f.csv',
@@ -290,12 +320,11 @@ it('breaks unbreakable metadata values instead of overflowing the column', () =>
         }
         highlightTerms={[]}
         selectedTypeLower=""
-        gridTemplate="1fr"
       />
     </QueryClientProvider>
   )
   const pillValue = screen.getByText(longValue)
-  expect(pillValue.className).toContain('break-all')
+  expect(pillValue.className).toContain('wrap-anywhere')
 })
 
 describe('EntityFinding — evidence thumbnail', () => {
@@ -318,11 +347,9 @@ describe('EntityFinding — evidence thumbnail', () => {
     return render(
       <QueryClientProvider client={qc}>
         <EntityFinding
-          index={1}
           source={source}
           highlightTerms={[]}
           selectedTypeLower=""
-          gridTemplate={GRID}
         />
       </QueryClientProvider>
     )
@@ -452,7 +479,7 @@ describe('EntityFinding — image parts', () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
     return render(
       <QueryClientProvider client={qc}>
-        <EntityFinding index={1} source={source} highlightTerms={['acme']} gridTemplate={GRID} />
+        <EntityFinding source={source} highlightTerms={['acme']} />
       </QueryClientProvider>
     )
   }

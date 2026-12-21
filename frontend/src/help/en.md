@@ -141,18 +141,48 @@ into a new chat. You can close the page meanwhile.
 
 Under **Analysis** you find:
 
-- **Entities**: Choose an **Entity category** and an **Entity**. Document
-  Intelligence shows every passage it appears in. **Graph** shows which entities
-  are connected.
-- **Hate speech**: The marked passages with category and reason.
+- **Entities**: Choose an entity in the list. Document Intelligence shows every
+  passage it appears in. You can search and sort the list, and narrow it to one
+  category. More entities load as you scroll down the list. **Graph** shows which entities are connected.
+- **Hate speech**: The marked passages with category and reason. The buttons above
+  them show how many findings each category has. Click one to see only that
+  category.
 - **Summary**: **Generate** or **Refresh** has it written anew. This can take a few
   minutes.
 - **Topics**: What the collection is about. **Ask in chat** opens a new chat that
   considers only this topic.
 
-Above the findings under **Entities** and **Hate speech** are **Translate all
-findings**, **Add all findings to report** and **Export CSV**. They apply to all
-findings, including those not shown yet.
+### Going through findings
+
+Under **Entities** and **Hate speech** the findings are arranged by document.
+Click a document to open or close its findings. If all findings come from a single
+document, its name stands at the top beside the count. To see all findings in one list,
+choose another arrangement than **By document**, for example **Newest first**.
+
+To narrow the findings down:
+
+- **Search findings**: Searches the text, the file name and the author details,
+  and under **Hate speech** also the reason. Matches are highlighted in the text.
+- **All documents**: Choose a single document here. The choice appears only when
+  the findings come from more than one document.
+- **Hide already added**: Hides findings that the selected report already holds,
+  so you see what is left to go through. **Show already added** brings them back.
+- **Reset filters**: Shows all findings again.
+
+Findings that the selected report already holds have a coloured background. How many
+there are stands at the top beside the number of findings.
+
+You can also go through the findings by keyboard. Click into a finding first:
+
+- The up and down arrows move to the previous or next finding.
+- Enter or Space adds the finding to the report, or takes it out again. On a
+  document, the key opens or closes its findings.
+- The right and left arrows unfold and fold long text.
+
+Above the findings are also **Translate all findings**, **Add all findings to
+report** and **Export CSV**. They apply to all findings, including those not shown
+yet. Once you have narrowed the findings down, they apply only to the filtered
+ones, and their labels say how many there are.
 
 ## Putting together a report
 

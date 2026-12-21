@@ -3,8 +3,13 @@ import type {
   RetentionNotice,
   DocumentRecord,
   DocumentsSummary,
+  EntityListPage,
   EntityMergeMode,
+  EntitySort,
+  FindingsFacets,
+  FindingsSort,
   HateSpeechRow,
+  NerEntityRow,
   NerGraph,
   NerSourceRow,
   NerStats
@@ -13,6 +18,8 @@ import type {
 export interface Page<T> {
   items: T[]
   next_cursor: string | null
+  /** Rows across every page, where the route counts them. */
+  total?: number
 }
 
 export interface OwnerCollections {
@@ -92,7 +99,48 @@ export const getNerStats = (params: {
   collection?: string
 }) => apiGet<NerStats>('/collections/ner/stats', params)
 
-export const getNerSourcesPage = (params: {
+/** What narrows and orders a findings list, its counts and its CSV export alike. */
+export interface FindingsParams {
+  q?: string
+  /** One document, by its facet's `key`. */
+  document?: string
+  /** Hate speech only. */
+  category?: string
+  sort?: FindingsSort
+  report_id?: number
+  hide_in_report?: boolean
+}
+
+/** Which entity's findings are asked for. */
+export interface EntityFindingsParams {
+  entity_text?: string
+  entity_type?: string
+  entity_merge_mode?: EntityMergeMode
+}
+
+/** One page of the entities `q` and `entity_type` narrow the collection to. */
+export const getEntityListPage = (params: {
+  q?: string
+  entity_type?: string
+  sort: EntitySort
+  cursor?: string | null
+  limit?: number
+  entity_merge_mode?: EntityMergeMode
+  collection?: string
+}) => apiGet<EntityListPage>('/collections/ner/search', { ...params, cursor: params.cursor ?? undefined })
+
+/** The entity a `text::type` key names under any of its spellings, or null. */
+export const findEntity = async (params: {
+  entity_key: string
+  entity_merge_mode?: EntityMergeMode
+  collection?: string
+}): Promise<NerEntityRow | null> =>
+  (await apiGet<{ results: NerEntityRow[] }>('/collections/ner/search', params)).results[0] ?? null
+
+export const getNerSourceFacets = (params: EntityFindingsParams & FindingsParams & { collection?: string }) =>
+  apiGet<FindingsFacets>('/collections/ner/sources/facets', { ...params })
+
+export const getNerSourcesPage = (params: FindingsParams & {
   cursor?: string | null
   limit?: number
   entity_key?: string
@@ -102,13 +150,9 @@ export const getNerSourcesPage = (params: {
   collection?: string
 }) =>
   apiGet<Page<NerSourceRow>>('/collections/ner/sources', {
+    ...params,
     cursor: params.cursor ?? undefined,
-    limit: params.limit ?? 50,
-    entity_key: params.entity_key,
-    entity_text: params.entity_text,
-    entity_type: params.entity_type,
-    entity_merge_mode: params.entity_merge_mode,
-    collection: params.collection
+    limit: params.limit ?? 50
   })
 
 export const getNerGraph = (params: {
@@ -136,19 +180,19 @@ export const getHateSpeech = (collection?: string) =>
     collection ? { collection } : undefined
   )
 
-export const getHateSpeechPage = (params: {
+export const getHateSpeechFacets = (params: FindingsParams & { collection?: string }) =>
+  apiGet<FindingsFacets>('/collections/hate-speech/facets', { ...params })
+
+export const getHateSpeechPage = (params: FindingsParams & {
   cursor?: string | null
   limit?: number
-  category?: string
   min_confidence?: string
   collection?: string
 }) =>
   apiGet<Page<HateSpeechRow>>('/collections/hate-speech', {
+    ...params,
     cursor: params.cursor ?? undefined,
-    limit: params.limit ?? 50,
-    category: params.category,
-    min_confidence: params.min_confidence,
-    collection: params.collection
+    limit: params.limit ?? 50
   })
 
 export const getIeStats = (collection: string) =>
@@ -156,12 +200,11 @@ export const getIeStats = (collection: string) =>
 
 export type CsvExportKind = 'documents' | 'entities' | 'ner-sources' | 'hate-speech'
 
-export interface CsvExportParams {
+export interface CsvExportParams extends FindingsParams {
   entity_key?: string
   entity_text?: string
   entity_type?: string
   entity_merge_mode?: EntityMergeMode
-  category?: string
   min_confidence?: string
   top_k?: number
   min_mentions?: number

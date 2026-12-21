@@ -10,6 +10,7 @@ import { useIngestJobsStore } from '@/stores/ingestJobs'
 import { useTopicFocusStore } from '@/stores/topicFocus'
 import { LanguageContext } from '@/i18n/LanguageContext'
 import type { TopicsOverview } from '@/api/topics'
+import { findingsServer } from '@/test/findings'
 
 // Counts every render of a topic row; the real row still renders underneath.
 const rowRenders = vi.hoisted(() => ({ count: 0 }))
@@ -92,6 +93,11 @@ const entities = [
   { text: 'Rivertown', type: 'LOC', mentions: 4 }
 ]
 
+const findings = [{ chunk_id: 'c1', filename: 'a.txt', file_hash: 'ha', chunk_text: 'Acme opened.', entities: [] }]
+
+/** The entity the list marks as chosen. */
+const chosenEntity = () => screen.findByRole('option', { selected: true })
+
 const graphNodes = [
   { id: 'acme::org', text: 'Acme', type: 'ORG', mentions: 9 },
   { id: 'rivertown::loc', text: 'Rivertown', type: 'LOC', mentions: 4 }
@@ -105,27 +111,14 @@ function mockFetch({
   topicsEnabled = false,
   overview = null
 }: { topicsEnabled?: boolean; overview?: TopicsOverview | null } = {}) {
-  return vi.fn(async (input: RequestInfo | URL) => {
-    const path = typeof input === 'string' ? input : input.toString()
+  return findingsServer({ entities, findings }, (path) => {
     if (path.includes('/topics')) {
       return overview
         ? { ok: true, status: 200, json: async () => overview }
         : { ok: true, status: 204, json: async () => null }
     }
-    if (path.includes('/collections/ner/stats')) {
-      return { ok: true, status: 200, json: async () => ({ top_entities: entities }) }
-    }
     if (path.includes('/collections/ner/graph')) {
       return { ok: true, status: 200, json: async () => ({ nodes: graphNodes, edges: graphEdges }) }
-    }
-    if (path.includes('/collections/ner/sources')) {
-      return { ok: true, status: 200, json: async () => ({ items: [], next_cursor: null }) }
-    }
-    if (path.includes('/collections/ner/warm')) {
-      return { ok: true, status: 200, json: async () => ({ ok: true }) }
-    }
-    if (path.includes('/collections/hate-speech')) {
-      return { ok: true, status: 200, json: async () => ({ items: [], next_cursor: null }) }
     }
     if (path.includes('/config')) {
       return {
@@ -136,12 +129,12 @@ function mockFetch({
       }
     }
     return { ok: true, status: 200, json: async () => ({}) }
-  })
+  }).fetchMock
 }
 
 beforeEach(() => {
   useUiStore.setState({ selectedCollection: 'alpha', selectedOwner: null, currentSessionId: null, graphTopK: null })
-  useAnalysisUiStore.setState({ tab: 'ner', nerView: 'table', entity: null })
+  useAnalysisUiStore.setState({ ...useAnalysisUiStore.getInitialState(), tab: 'ner', nerView: 'table', entity: null })
   useTopicFocusStore.setState({ focus: null })
   useIngestJobsStore.getState().clear()
 })
@@ -155,12 +148,8 @@ describe('Analysis auto-select guard (table view only)', () => {
     vi.stubGlobal('fetch', mockFetch())
     renderAnalysis()
 
-    // Table view is the default; the "Entity" dropdown should surface the
-    // auto-picked top entity once the stats query resolves.
-    await waitFor(() =>
-      expect(screen.getByRole('combobox', { name: 'Entity' })).toHaveTextContent(/Acme/i)
-    )
-    expect(screen.getByRole('combobox', { name: 'Entity' })).toHaveTextContent('Acme [ORG]')
+    // Table view is the default; the list marks the auto-picked top entity.
+    expect(await chosenEntity()).toHaveTextContent('Acme')
   })
 
   it('does not carry a dimming selection into a freshly-mounted graph view', async () => {
@@ -171,10 +160,7 @@ describe('Analysis auto-select guard (table view only)', () => {
     // becomes non-null there) — this is the scenario the graph-view fix
     // guards against: a pre-existing selection from table view should not
     // wash out the graph on arrival.
-    await waitFor(() =>
-      expect(screen.getByRole('combobox', { name: 'Entity' })).toHaveTextContent(/Acme/i)
-    )
-    expect(screen.getByRole('combobox', { name: 'Entity' })).toHaveTextContent('Acme [ORG]')
+    expect(await chosenEntity()).toHaveTextContent('Acme')
 
     await userEvent.click(screen.getByRole('button', { name: 'Graph' }))
 
@@ -204,11 +190,11 @@ describe('Analysis auto-select guard (table view only)', () => {
 
     useUiStore.setState({ selectedCollection: 'beta' })
     await screen.findByRole('button', { name: /Acme \(ORG\)/ })
-    expect(screen.queryByLabelText('Entity')).not.toBeInTheDocument()
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
 
     // Poll rather than assert once: if the guard were missing, the auto-select
-    // effect fires asynchronously once the new collection's stats query
-    // resolves, so a single immediate check could pass by sheer timing luck.
+    // effect fires asynchronously once the new collection's entities
+    // load, so a single immediate check could pass by sheer timing luck.
     await waitFor(() => {
       const pressedGraphNodes = container.querySelectorAll(
         'svg g[role="button"][aria-pressed="true"]'
@@ -223,9 +209,7 @@ describe('Analysis entity merge mode is fixed to resolved', () => {
     vi.stubGlobal('fetch', mockFetch())
     renderAnalysis()
 
-    await waitFor(() =>
-      expect(screen.getByRole('combobox', { name: 'Entity' })).toHaveTextContent(/Acme/i)
-    )
+    expect(await chosenEntity()).toHaveTextContent('Acme')
     expect(screen.queryByRole('group', { name: /merge/i })).not.toBeInTheDocument()
   })
 
@@ -234,18 +218,16 @@ describe('Analysis entity merge mode is fixed to resolved', () => {
     vi.stubGlobal('fetch', fetchMock)
     renderAnalysis()
 
-    await waitFor(() =>
-      expect(screen.getByRole('combobox', { name: 'Entity' })).toHaveTextContent(/Acme/i)
-    )
+    expect(await chosenEntity()).toHaveTextContent('Acme')
     await userEvent.click(screen.getByRole('button', { name: 'Graph' }))
     await screen.findByRole('button', { name: /Acme \(ORG\)/ })
 
     const graphCall = fetchMock.mock.calls.find(([input]) => {
-      const url = typeof input === 'string' ? input : input.toString()
+      const url = String(input)
       return url.includes('/collections/ner/graph')
     })
     expect(graphCall).toBeDefined()
-    const url = typeof graphCall![0] === 'string' ? graphCall![0] : graphCall![0].toString()
+    const url = String(graphCall![0])
     expect(url).toContain('entity_merge_mode=resolved')
   })
 })
@@ -296,9 +278,7 @@ describe('Analysis topics tab', () => {
     vi.stubGlobal('fetch', mockFetch())
     renderAnalysis()
 
-    await waitFor(() =>
-      expect(screen.getByRole('combobox', { name: 'Entity' })).toHaveTextContent(/Acme/i)
-    )
+    expect(await chosenEntity()).toHaveTextContent('Acme')
     expect(screen.getByRole('button', { name: 'Entities' })).toHaveClass('border-foreground')
     expect(screen.queryByRole('button', { name: 'Start analysis' })).not.toBeInTheDocument()
     // Shown, not rewritten: the remembered tab returns once the flag is back on.
@@ -372,9 +352,7 @@ describe('Analysis German smoke test', () => {
 describe('Analysis entity-key resolution', () => {
   it('canonicalizes a differently-cased key handed over from a chat pill', async () => {
     // A chat entity pill builds its key from the raw chunk surface, while the
-    // aggregate is merged orthographically. Left unresolved, the findings
-    // query asks for an entity the aggregate does not hold and the dropdown
-    // shows an unrelated one.
+    // list is merged. Left unresolved, the list would mark no entity at all.
     useAnalysisUiStore.setState({
       tab: 'ner',
       nerView: 'table',
@@ -383,19 +361,16 @@ describe('Analysis entity-key resolution', () => {
     vi.stubGlobal('fetch', mockFetch())
     renderAnalysis()
 
-    await waitFor(() =>
-      expect(screen.getByRole('combobox', { name: 'Entity' })).toHaveTextContent(/Acme/i)
-    )
+    expect(await chosenEntity()).toHaveTextContent('Acme')
     await waitFor(() => {
       expect(useAnalysisUiStore.getState().entity).toEqual({
         key: 'Acme::ORG',
         collection: 'alpha'
       })
     })
-    expect(screen.getByRole('combobox', { name: 'Entity' })).toHaveTextContent('Acme [ORG]')
   })
 
-  it('leaves a key the aggregate cannot place alone', async () => {
+  it('drops an entity the collection no longer has, and chooses the first', async () => {
     useAnalysisUiStore.setState({
       tab: 'ner',
       nerView: 'table',
@@ -404,12 +379,25 @@ describe('Analysis entity-key resolution', () => {
     vi.stubGlobal('fetch', mockFetch())
     renderAnalysis()
 
+    expect(await chosenEntity()).toHaveTextContent('Acme')
     await waitFor(() =>
-      expect(screen.getByRole('combobox', { name: 'Entity' })).toHaveTextContent(/Acme/i)
+      expect(useAnalysisUiStore.getState().entity).toEqual({ key: 'Acme::ORG', collection: 'alpha' })
     )
-    expect(useAnalysisUiStore.getState().entity).toEqual({
-      key: 'Nobody::PER',
-      collection: 'alpha'
-    })
+    expect(await screen.findByTestId('entity-finding-row')).toBeInTheDocument()
+  })
+
+  it("shows the chosen entity's findings, and starts each entity unfiltered", async () => {
+    vi.stubGlobal('fetch', mockFetch())
+    renderAnalysis()
+    await chosenEntity()
+    await screen.findByTestId('entity-finding-row')
+
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search findings' }), 'nowhere')
+    await screen.findByText('No findings match these filters.')
+    await userEvent.click(screen.getByRole('option', { name: /Rivertown/ }))
+
+    expect(await screen.findByTestId('entity-finding-row')).toBeInTheDocument()
+    expect(screen.getByRole('searchbox', { name: 'Search findings' })).toHaveValue('')
+    expect(useAnalysisUiStore.getState().entity).toEqual({ key: 'Rivertown::LOC', collection: 'alpha' })
   })
 })

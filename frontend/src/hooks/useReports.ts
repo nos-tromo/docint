@@ -19,6 +19,7 @@ import type { ReportItemInput } from '@/api/types'
 import { ApiError } from '@/api/client'
 import { useActiveCollection } from '@/hooks/useActiveCollection'
 import { useConfig } from '@/hooks/useConfig'
+import { FINDINGS_FACETS_KEY } from '@/lib/findings'
 import { useReportStore } from '@/stores/report'
 import { useUiStore, watchCollectionChange, type CollectionWatch } from '@/stores/ui'
 import type { Strings } from '@/i18n'
@@ -107,7 +108,11 @@ export function useReport(id: number | null) {
 // matches against the list, per-id, and collection-filtered queries alike.
 function useReportInvalidator() {
   const qc = useQueryClient()
-  return () => qc.invalidateQueries({ queryKey: reportsKey })
+  return () => {
+    // Their "in report" counts are the report's too. Not awaited: no mutation waits on them.
+    void qc.invalidateQueries({ queryKey: [FINDINGS_FACETS_KEY] })
+    return qc.invalidateQueries({ queryKey: reportsKey })
+  }
 }
 
 export function useCreateReport() {
