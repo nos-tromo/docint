@@ -143,7 +143,7 @@ Under **Analysis** you find:
 
 - **Entities**: Choose an entity in the list. Document Intelligence shows every
   passage it appears in. You can search and sort the list, and narrow it to one
-  category. **Graph** shows which entities are connected.
+  category. More entities load as you scroll down the list. **Graph** shows which entities are connected.
 - **Hate speech**: The marked passages with category and reason. The buttons above
   them show how many findings each category has. Click one to see only that
   category.
@@ -166,7 +166,7 @@ To narrow the findings down:
 - **All documents**: Choose a single document here. The choice appears only when
   the findings come from more than one document.
 - **Hide already added**: Hides findings that the selected report already holds,
-  so you see what is left to go through.
+  so you see what is left to go through. **Show already added** brings them back.
 - **Reset filters**: Shows all findings again.
 
 Findings that the selected report already holds have a coloured background. How many

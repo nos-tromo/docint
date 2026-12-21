@@ -173,7 +173,7 @@ export function EntityFinding({
               onClick={translationState.toggle}
             />
           )}
-          {reportItem && reportDedupeKeys && <AddToReportButton item={reportItem} inReport={inReport} emphasis />}
+          {reportItem && reportDedupeKeys && <AddToReportButton item={reportItem} inReport={inReport} quiet />}
         </>
       }
     />

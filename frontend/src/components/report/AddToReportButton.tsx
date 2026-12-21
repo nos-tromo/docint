@@ -12,12 +12,17 @@ import {
 import { useReportStore } from '@/stores/report'
 import { watchCollectionChange } from '@/stores/ui'
 import { useT } from '@/i18n/LanguageContext'
+import { cn } from '@/lib/cn'
 
 interface Props {
   item: ReportItemInput
   inReport: boolean
-  /** Framed while out and filled while in, where adding is what the row is read for. */
-  emphasis?: boolean
+  /**
+   * Kept out of sight until its row (a `.group`) is hovered or holds the
+   * focus, like the translate action beside it, and never framed: the row
+   * shows what the report holds.
+   */
+  quiet?: boolean
   className?: string
 }
 
@@ -27,7 +32,7 @@ interface Props {
  * collection (one click, no modal). Removal looks the item up by dedupe key
  * from the cached report so the surrounding row never needs its own query.
  */
-export function AddToReportButton({ item, inReport, emphasis = false, className }: Props) {
+export function AddToReportButton({ item, inReport, quiet = false, className }: Props) {
   const t = useT()
   const qc = useQueryClient()
   const activeReportId = useReportStore((s) => s.activeReportId)
@@ -74,20 +79,24 @@ export function AddToReportButton({ item, inReport, emphasis = false, className 
   // swaps in the warning marker and tints danger; the label then says "Retry".
   const label = failed ? t('report.retry') : inReport ? t('report.in_report') : t('report.add_title')
   const hint = failed ? t('report.retry_title') : inReport ? t('report.remove_title') : undefined
-  const resting = emphasis ? 'secondary' : 'ghost'
-  const held = emphasis ? 'primary' : 'secondary'
+  // A failure or a running request stays in sight, whatever the pointer does.
+  const hidden = quiet && !failed && !pending
   const Icon = failed ? WarningIcon : inReport ? ReportCheckIcon : ReportIcon
   return (
     <IconButton
       icon={<Icon />}
       label={label}
       hint={hint}
-      variant={failed ? 'danger' : inReport ? held : resting}
+      variant={failed ? 'danger' : inReport && !quiet ? 'secondary' : 'ghost'}
       busy={pending}
       aria-pressed={inReport}
       data-report-toggle
       onClick={handleClick}
-      className={className}
+      className={cn(
+        hidden &&
+          'opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100',
+        className
+      )}
     />
   )
 }

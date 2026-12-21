@@ -1,4 +1,4 @@
-import { SelectMenu, ToggleButton } from '@infra/ui'
+import { Button, SelectMenu } from '@infra/ui'
 import type { DocumentFacet, FindingsSort } from '@/api/types'
 import { SearchInput } from '@/components/common/SearchInput'
 import type { Strings } from '@/i18n'
@@ -85,13 +85,14 @@ export function FindingsToolbar({
           onChange={(value) => onSortChange(value as FindingsSort)}
         />
         {hasReport && (
-          <ToggleButton
+          // Named for what the next click does, so it needs no pressed look.
+          <Button
+            variant="secondary"
             size="sm"
-            pressed={filter.hideInReport}
             onClick={() => onFilterChange({ hideInReport: !filter.hideInReport })}
           >
-            {t('findings.hide_in_report')}
-          </ToggleButton>
+            {t(filter.hideInReport ? 'findings.show_in_report' : 'findings.hide_in_report')}
+          </Button>
         )}
       </div>
     </div>

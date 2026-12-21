@@ -106,10 +106,13 @@ function HateSpeechTableRow({
       aside={
         <>
           {reason && (
+            // Told from the passage by its slant; its name is for a screen reader only.
             <div>
-              <div className="text-xs leading-6 text-muted-foreground">{i18n('hate.reason')}</div>
+              <div className="sr-only">{i18n('hate.reason')}</div>
               <ClampedText length={reason.length} startExpanded={matchIsClamped(reason, searchTerm)}>
-                <Highlighted text={reason} terms={marked} />
+                <span className="italic">
+                  <Highlighted text={reason} terms={marked} />
+                </span>
               </ClampedText>
             </div>
           )}
@@ -125,7 +128,7 @@ function HateSpeechTableRow({
               onClick={translationState.toggle}
             />
           )}
-          {reportDedupeKeys && <AddToReportButton item={reportItem} inReport={inReport} emphasis />}
+          {reportDedupeKeys && <AddToReportButton item={reportItem} inReport={inReport} quiet />}
         </>
       }
     />

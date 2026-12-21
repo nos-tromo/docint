@@ -141,9 +141,12 @@ describe('HateSpeechTable', () => {
     expect(within(screen.getAllByTestId('hate-speech-row')[0]).getByText('post-17')).toBeInTheDocument()
   })
 
-  it('labels the reason and lists the metadata; drops confidence and chunk id', async () => {
+  it('sets the reason apart and lists the metadata; drops confidence and chunk id', async () => {
     await renderTable(rows)
     expect(screen.getByText('Reason').parentElement).toHaveTextContent('ReasonTargets a protected group.')
+    // Its slant tells it from the passage; the name is left to a screen reader.
+    expect(screen.getByText('Reason')).toHaveClass('sr-only')
+    expect(screen.getByText('Targets a protected group.').closest('.italic')).not.toBeNull()
     // The reason is not metadata.
     expect(screen.getByTestId('metadata-line')).not.toHaveTextContent('Targets a protected group.')
     // Timestamps read as dates, at the clock time that was stored.
@@ -624,6 +627,31 @@ describe('HateSpeechTable — triage', () => {
     await waitFor(() => expect(shownTexts()).toHaveLength(2))
     expect(shownTexts().join()).not.toContain('A second passage.')
     expect(screen.getByText('2 of 3 findings · 1 in report')).toBeInTheDocument()
+  })
+
+  it('names the report switch for what the next click does, with no pressed look', async () => {
+    useUiStore.setState({ selectedCollection: 'alpha' })
+    useReportStore.setState({ activeReportId: 5 })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (u: string) => ({
+        ok: true,
+        status: 200,
+        json: async () => (String(u).includes('/reports/5') ? { id: 5, items: [] } : {})
+      }))
+    )
+    await renderTable(many, { reportDedupeKeys: new Set(['hate:t2']) })
+
+    const hide = await screen.findByRole('button', { name: 'Hide already added' })
+    expect(hide).not.toHaveAttribute('aria-pressed')
+    await userEvent.click(hide)
+    await waitFor(() => expect(shownTexts()).toHaveLength(2))
+    expect(screen.queryByRole('button', { name: 'Hide already added' })).not.toBeInTheDocument()
+
+    const show = screen.getByRole('button', { name: 'Show already added' })
+    expect(show).not.toHaveAttribute('aria-pressed')
+    await userEvent.click(show)
+    await waitFor(() => expect(shownTexts()).toHaveLength(3))
   })
 
   it('offers no hiding without a report to hide by', async () => {

@@ -23,7 +23,8 @@ interface Props {
  * The text gets the room and a line length that can be read. What helps to
  * judge it stands beside the text where the table is wide, and under it
  * otherwise; on a phone everything is one column. A finding the report holds
- * is marked along its whole row, so progress shows without looking for icons.
+ * is marked along its whole row, so progress shows without looking for icons,
+ * and the row's actions can wait out of sight for the pointer or the focus.
  */
 export function FindingLayout({ label, testId, inReport, grouped, where, text, aside, actions }: Props) {
   const t = useT()

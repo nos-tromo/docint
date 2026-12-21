@@ -2,7 +2,6 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { Button, SelectMenu } from '@infra/ui'
 import type { EntitySort, NerEntityRow } from '@/api/types'
-import { LoadMore } from '@/components/common/LoadMore'
 import { ReadError } from '@/components/common/ReadError'
 import { SearchInput } from '@/components/common/SearchInput'
 import { useEntityList } from '@/hooks/useNer'
@@ -28,6 +27,9 @@ const LIST_MENU_TRIGGER = 'text-xs text-muted-foreground hover:text-foreground'
  */
 const STEP_PAUSE_MS = 250
 
+/** How close to the list's end a scroll reads the next page: some eight rows. */
+const NEAR_END_PX = 400
+
 interface Props {
   selectedKey: string | null
   onSelect: (key: string, row: NerEntityRow) => void
@@ -47,6 +49,9 @@ interface Props {
  * It is drawn as a plain column beside the findings rather than a second
  * table: one search field, two quiet menus, and rows without a frame. The
  * type menu carries the counts, its own choice's being the length of the list.
+ *
+ * It reads its next page by itself as its end is scrolled near, so the column
+ * ends with the list and not with a control under it.
  */
 export function EntityList({
   selectedKey,
@@ -96,13 +101,21 @@ export function EntityList({
     overscan: 10
   })
 
+  // Only a scroll reads on: a full page is always taller than the list. A
+  // page that failed waits for its retry instead of being asked for again.
+  const canReadOn = list.hasNextPage && !list.isFetching && !list.isError
+  const onScroll = (e: React.UIEvent<HTMLDivElement>) => {
+    const el = e.currentTarget
+    if (canReadOn && el.scrollHeight - el.scrollTop - el.clientHeight <= NEAR_END_PX) void list.fetchNextPage()
+  }
+
   const choose = (row: NerEntityRow) => {
     setReached(null)
     onSelect(entityKey(row.text, row.type), row)
   }
   const step = (index: number) => {
     const target = Math.max(0, Math.min(rows.length - 1, index))
-    if (index >= rows.length && list.hasNextPage && !list.isFetching) void list.fetchNextPage()
+    if (index >= rows.length && canReadOn) void list.fetchNextPage()
     setReached(rows[target])
     virtualizer.scrollToIndex(target)
   }
@@ -162,7 +175,8 @@ export function EntityList({
           </Button>
         </div>
       ) : (
-        <div className="flex min-h-0 flex-col">
+        // The rule closes the list where the findings table's frame ends.
+        <div className="flex min-h-0 flex-col border-b border-border">
           <div
             ref={scrollRef}
             role="listbox"
@@ -170,6 +184,7 @@ export function EntityList({
             aria-label={t('entities.list_aria')}
             aria-activedescendant={activeIndex >= 0 ? `${listId}-${activeIndex}` : undefined}
             onKeyDown={onKeyDown}
+            onScroll={onScroll}
             className="relative min-h-0 overflow-y-auto rounded-md focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
             data-testid="entity-list-scroll"
           >
@@ -216,8 +231,20 @@ export function EntityList({
                 )
               })}
             </div>
+            {list.isFetchingNextPage && (
+              <p role="presentation" className="px-2.5 py-1.5 text-xs text-muted-foreground">
+                {t('common.loading_ellipsis')}
+              </p>
+            )}
           </div>
-          {list.hasNextPage && <LoadMore busy={list.isFetching} onClick={() => void list.fetchNextPage()} />}
+          {list.isError && (
+            <div className="shrink-0 px-2.5 pt-2">
+              <ReadError
+                error={list.error}
+                onRetry={() => void (list.isFetchNextPageError ? list.fetchNextPage() : list.refetch())}
+              />
+            </div>
+          )}
         </div>
       )}
       <p className="sr-only" aria-live="polite">

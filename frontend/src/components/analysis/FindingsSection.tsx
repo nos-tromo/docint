@@ -200,7 +200,7 @@ export function FindingsSection<Row extends FindingRow>({
           </Button>
         </div>
       ) : (
-        <div className="group/findings flex min-h-0 flex-col gap-1.5">
+        <div className="group/findings relative flex min-h-0 flex-col">
           <div
             ref={setTable}
             data-finding-list
@@ -226,8 +226,8 @@ export function FindingsSection<Row extends FindingRow>({
               />
             )}
           </div>
-          {/* Keeps its line while unseen, so the table does not jump when the keys come into play. */}
-          <p className="invisible text-xs text-muted-foreground group-has-[:focus-visible]/findings:visible [@media(hover:none)]:hidden">
+          {/* Out of the flow, in the page's margin: the table ends where its column does. One line, or it would add to the page's height. */}
+          <p className="invisible absolute inset-x-0 top-full mt-1.5 truncate text-xs text-muted-foreground group-has-[:focus-visible]/findings:visible [@media(hover:none)]:hidden">
             {t('findings.keys_hint')}
           </p>
         </div>

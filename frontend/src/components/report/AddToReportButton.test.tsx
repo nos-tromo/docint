@@ -33,6 +33,30 @@ afterEach(() => {
 })
 
 describe('AddToReportButton', () => {
+  it('waits out of sight in a row, unframed in or out of the report, until a request fails', async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+    const quiet = (inReport: boolean) => (
+      <QueryClientProvider client={qc}>
+        <AddToReportButton item={item} inReport={inReport} quiet />
+      </QueryClientProvider>
+    )
+    const { rerender } = render(quiet(true))
+    expect(screen.getByRole('button', { name: 'In report' })).toHaveClass('opacity-0', 'group-hover:opacity-100')
+    expect(screen.getByRole('button', { name: 'In report' })).not.toHaveClass('border')
+
+    rerender(quiet(false))
+    const add = screen.getByRole('button', { name: 'Add to report' })
+    expect(add).toHaveClass('opacity-0', 'group-focus-within:opacity-100')
+
+    vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ ok: false, status: 500, json: async () => ({}), text: async () => '' }))
+    )
+    await userEvent.click(add)
+    expect(await screen.findByRole('button', { name: 'Retry' })).not.toHaveClass('opacity-0')
+  })
+
   it('adds through the active collection, the only one its report answers in', async () => {
     const adds: Array<{ url: string; body: Record<string, unknown> }> = []
     vi.stubGlobal(

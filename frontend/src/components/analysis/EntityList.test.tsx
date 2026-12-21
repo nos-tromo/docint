@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { EntitySort, NerEntityRow } from '@/api/types'
@@ -59,6 +59,20 @@ async function renderList(
 }
 
 const names = () => screen.queryAllByRole('option').map((option) => option.querySelector('[title]')?.textContent)
+
+/** More entities than one page of 100 holds. */
+const many: NerEntityRow[] = Array.from({ length: 130 }, (_, i) => ({ text: `Entity ${i}`, type: 'ORG', mentions: 200 - i }))
+
+/** Scroll the list, which measures as 100 rows of 50px in a window of 500px. */
+function scrollTo(top: number) {
+  const list = screen.getByTestId('entity-list-scroll')
+  Object.defineProperties(list, {
+    scrollHeight: { configurable: true, value: 5000 },
+    clientHeight: { configurable: true, value: 500 },
+    scrollTop: { configurable: true, value: top }
+  })
+  fireEvent.scroll(list)
+}
 
 beforeEach(() => useUiStore.setState({ selectedCollection: 'alpha', selectedOwner: null }))
 
@@ -133,14 +147,44 @@ describe('EntityList', () => {
     await waitFor(() => expect(asked().at(-1)?.sort).toBe('name'))
   })
 
-  it('reaches entities past the first page', async () => {
-    const many = Array.from({ length: 130 }, (_, i) => ({ text: `Entity ${i}`, type: 'ORG', mentions: 200 - i }))
-    await renderList(many, { initialKey: 'Entity 0::ORG' })
+  it('reads the next page as its end is scrolled near, with no control to press', async () => {
+    const { asked } = await renderList(many, { initialKey: 'Entity 0::ORG' })
     expect(names()).toHaveLength(100)
     expect(screen.getAllByRole('option')[0]).toHaveAttribute('aria-setsize', '130')
+    expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument()
 
-    await userEvent.click(screen.getByRole('button', { name: 'Load more' }))
+    scrollTo(1000)
+    expect(asked()).toHaveLength(1)
 
+    scrollTo(4200)
+    await waitFor(() => expect(names()).toHaveLength(130))
+    expect(asked()).toHaveLength(2)
+  })
+
+  it('waits to be asked again when the next page cannot be read', async () => {
+    const server = findingsServer({ entities: many })
+    let broken = false
+    const fetchMock = vi.fn(async (u: unknown, init?: RequestInit) =>
+      broken ? { ok: false, status: 500, json: async () => ({}), text: async () => '' } : server.fetchMock(u, init)
+    )
+    vi.stubGlobal('fetch', fetchMock)
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <Harness initialKey="Entity 0::ORG" onSelect={vi.fn()} />
+      </QueryClientProvider>
+    )
+    await screen.findByRole('listbox', { name: 'Entities' })
+
+    broken = true
+    scrollTo(4200)
+    const alert = await screen.findByRole('alert')
+    const failed = fetchMock.mock.calls.length
+    scrollTo(4200)
+    expect(fetchMock.mock.calls).toHaveLength(failed)
+    expect(names()).toHaveLength(100)
+
+    broken = false
+    await userEvent.click(within(alert).getByRole('button', { name: 'Try again' }))
     await waitFor(() => expect(names()).toHaveLength(130))
   })
 

@@ -434,9 +434,11 @@ replaces the list:
 - **List** — the entity list (`EntityList`) beside the chosen entity's
   findings, or above them where the window is too narrow for both. The list
   reads pages of `GET /collections/ner/search` in list mode, so it reaches
-  every entity. It is drawn as a plain column, not a second table: a search
+  every entity: the next page is read as the list's end is scrolled near or the
+  arrow keys pass it, with no control to press. It is drawn as a plain column, not a second table: a search
   field, a type menu whose entries carry the counts (its own line says how long
-  the list is), an order (mentions, name, documents), and rows without a frame.
+  the list is), an order (mentions, name, documents), and rows without a frame;
+  a rule closes it at the bottom, level with the frame of the findings beside it.
   Each row says how many mentions and documents an entity has and
   how many of its findings the active report holds. It is a listbox: the arrow
   keys, Home and End move through it, and the entity they rest on is chosen.
@@ -486,7 +488,9 @@ the server (`entity_key`), whatever spelling it carries.
 - **Category chips** (hate speech only, `FacetChips`) — the findings per
   category, which is the overview and the filter in one.
 - **Toolbar** (`FindingsToolbar`) — the search field, and beside it two menus
-  without a box, document and arrangement, and **Hide already added**. A control
+  without a box, document and arrangement, and **Hide already added**, which
+  reads **Show already added** while it hides: its name says what the next click
+  does, so it has no pressed look. A control
   with nothing to choose stays away: the document menu needs more than one
   document, the report switch an open report. Where the three do not fit beside
   the search, they move below it together.
@@ -499,11 +503,13 @@ the server (`entity_key`), whatever spelling it carries.
   findings come from one document there is no heading either: the header row
   names the document and the rows follow in its order.
 - **A row** (`FindingLayout`) — where the finding stands, its text at a readable
-  line length, what helps to judge it (the reason for a hate-speech finding, then
-  the metadata as one line of text), and the actions. The third part moves below
-  the text where the table is narrow. Timestamps follow the UI language but keep
+  line length, what helps to judge it (the reason for a hate-speech finding, in
+  italics and with no caption, then the metadata as one line of text), and the
+  actions. The third part moves below the text where the table is narrow. Timestamps follow the UI language but keep
   the stored clock time and offset. A finding the active report holds is tinted
-  along its whole row.
+  along its whole row. The row's actions, translate and the report toggle, are
+  unframed icons that show while the pointer or the focus is in the row; a
+  failed or running report request stays in sight.
 
 The findings can be worked through by keyboard (`useFindingKeys`). Up/down or
 `k`/`j` move between findings and document headings, reading the next page at the
@@ -511,7 +517,9 @@ end of the loaded ones; Enter or Space adds the finding to the report or takes i
 out, and opens or closes a document; right and left unfold and fold. The keys
 press the row's own buttons, so they do exactly what a click does. Focus is the
 cursor: the list itself is one Tab stop, and a click into a row sets it there. A
-line below the table names the keys while the focus is in it.
+line names the keys while the focus is in the table. It stands below the table
+in the page's margin and takes no room of its own, so the table ends where its
+column does, level with the entity list beside it.
 
 Everything in a section answers for the same filter. The counts come from the
 `/facets` routes, the rows from the list routes, and the three section-wide

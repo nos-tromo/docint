@@ -162,7 +162,8 @@ Unter **Analyse** stehen folgende Auswertungen zur Verfügung:
 
 - **Entitäten**: Wählen Sie in der Liste eine Entität aus, um alle zugehörigen
   Textstellen anzuzeigen. Die Liste lässt sich durchsuchen, sortieren und auf
-  eine Kategorie eingrenzen. Unter **Graph** sehen Sie, welche Entitäten
+  eine Kategorie eingrenzen. Weitere Entitäten werden geladen, wenn Sie in der
+  Liste nach unten scrollen. Unter **Graph** sehen Sie, welche Entitäten
   miteinander verbunden sind.
 - **Hatespeech**: Hier finden Sie die markierten Textstellen mit Kategorie und
   Begründung. Die Schaltflächen darüber zeigen, wie viele Funde es je Kategorie
@@ -188,7 +189,8 @@ So grenzen Sie die Funde ein:
 - **Alle Dokumente**: Hier wählen Sie ein einzelnes Dokument aus. Die Auswahl
   erscheint nur, wenn die Funde aus mehreren Dokumenten stammen.
 - **Hinzugefügte ausblenden**: Blendet Funde aus, die schon im ausgewählten
-  Bericht stehen. So sehen Sie, was noch zu sichten ist.
+  Bericht stehen. So sehen Sie, was noch zu sichten ist. Mit **Hinzugefügte
+  einblenden** zeigen Sie sie wieder an.
 - **Filter zurücksetzen**: Zeigt wieder alle Funde.
 
 Funde, die schon im ausgewählten Bericht stehen, sind farbig hinterlegt. Wie viele
