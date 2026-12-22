@@ -165,8 +165,10 @@ curl -OJ "http://localhost:8000/reports/1/export.zip?collection=mydocs"   # per-
 Every export leads with the **summaries**, then the **topics**, then chat
 answers, analyses, entity findings, and hate-speech findings; entity and hate-speech findings carry their source
 **reference metadata** (network, author, timestamp, …) alongside the chunk. The
-report name is the single headline and the subheader stays on one line
-(collection · creation date · operator).
+report name is the single headline. In the PDF and HTML a table under it names
+the collection, the creation date, the date of the last change ("As of"), the
+operator and the software version; in Markdown one line names the collection,
+creation date and operator.
 
 In the Markdown, HTML and PDF exports:
 
@@ -185,7 +187,7 @@ In the Markdown, HTML and PDF exports:
 - **Posting times print in the report's locale with the offset they were
   exported with** (`23.09.2026 20:31:52 (UTC+02:00)` in German), never converted
   to another zone. A value that is not an ISO timestamp prints verbatim.
-- A summary is not titled with its collection's name when the subheader already
+- A summary is not titled with its collection's name when the key data already
   names it.
 - **Topics** open with a line counting them and the chunks they hold
   ("Topics: 12 · Chunks in a topic: 3400 / 4000 · As of: …"), then give each
@@ -220,9 +222,13 @@ picture as one block.
 
 The PDF is rendered server-side by WeasyPrint into a real paginated document: a
 running header carrying the case file (*Aktenzeichen*) in the upper-right
-corner, page numbers (labelled in the report's language) and an "AI-generated —
-verify before further processing" disclaimer in the footer of every page, and
-Noto fonts for multi-script text and color emoji. Running text is justified:
+corner, page numbers (labelled in the report's language) and an "AI-generated
+content" notice in the footer of every page, and Noto fonts for multi-script
+text and color emoji. Sections are numbered, in the contents too, so a finding
+can be cited as section and `#n`; the hate-speech section opens with a sentence
+on what the model flags. The layout is black and grey and shared with Nextext's
+report (`docint/core/state/report_style.py`, the same file in both
+repositories). Arabic and Hebrew text is set from the right. Running text is justified:
 summaries, chat answers, topic summaries, notes, and a finding's evidence,
 translation, posting text and details. Headings, labels, captions, source lists
 and the document overview stay left-aligned. WeasyPrint justifies only text

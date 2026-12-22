@@ -17,7 +17,7 @@ it. A report is hand-picked evidence; an extract is everything, unfiltered.
 
 The bundle's PDF is written as **that report's appendix**, not as a second
 document with its own conventions: it carries the report's footer disclaimer,
-its case-file number in the running header, its operator line, a contents
+its case-file number in the running header, its key-data table, a contents
 block, and — the load-bearing part — the report's own provenance rows, so a
 posting cited in the report and the same posting in the appendix name the
 account identically. Every entry is numbered `A.1`, `A.2` …, which is how a
