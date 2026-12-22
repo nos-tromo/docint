@@ -37,8 +37,9 @@ UI_STRINGS: Final[dict[str, dict[str, str]]] = {
         "report_label_collection": "Collection",
         "report_label_generated": "Generated",
         "report_label_operator": "Operator",
+        "report_label_software": "Software",
         "report_label_reference": "File reference",
-        "report_label_reference_abbr": "File",
+        "report_label_reference_abbr": "File ref.",
         "report_label_source": "Source",
         "report_label_page": "Page",
         "report_label_row": "Row",
@@ -109,8 +110,12 @@ UI_STRINGS: Final[dict[str, dict[str, str]]] = {
         "extract_note_no_image": "The image itself was not stored.",
         "extract_empty": "This collection holds nothing to extract.",
         "extract_disclaimer": "Transcripts and image descriptions are machine-generated.",
-        "report_disclaimer": "AI-generated report",
+        "report_disclaimer": "AI-generated content",
         "report_empty": "This report has no items yet.",
+        "report_hate_speech_intro": (
+            "The model flags passages that demean or threaten people for belonging to a group and share that view "
+            "themselves. Quotes and reports about hate are not meant to be flagged."
+        ),
         "image_label_text": "Text in the image",
         "image_label_description": "Image description",
         "image_label_tags": "Tags",
@@ -154,6 +159,7 @@ UI_STRINGS: Final[dict[str, dict[str, str]]] = {
         "report_label_collection": "Sammlung",
         "report_label_generated": "Erstellt",
         "report_label_operator": "Bearbeiter/-in",
+        "report_label_software": "Software",
         "report_label_reference": "Aktenzeichen",
         "report_label_reference_abbr": "Az.",
         "report_label_source": "Quelle",
@@ -227,8 +233,12 @@ UI_STRINGS: Final[dict[str, dict[str, str]]] = {
         "extract_note_no_image": "Das Bild selbst wurde nicht gespeichert.",
         "extract_empty": "Diese Collection enthält nichts, was ausgelesen werden könnte.",
         "extract_disclaimer": "Transkripte und Bildbeschreibungen sind maschinell erzeugt.",
-        "report_disclaimer": ("KI-generierter Bericht"),
+        "report_disclaimer": "KI-generierte Inhalte",
         "report_empty": "Dieser Bericht enthält noch keine Einträge.",
+        "report_hate_speech_intro": (
+            "Das Modell markiert Stellen, die Menschen wegen ihrer Gruppenzugehörigkeit herabwürdigen oder bedrohen "
+            "und sich diese Haltung zu eigen machen. Zitate und Berichte über Hass sollen nicht markiert werden."
+        ),
         "image_label_text": "Text im Bild",
         "image_label_description": "Bildbeschreibung",
         "image_label_tags": "Schlagworte",

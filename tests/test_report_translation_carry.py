@@ -67,7 +67,7 @@ def test_html_hate_translation_label_shows_endonym(monkeypatch: pytest.MonkeyPat
         "translation": {"text": "translated", "target_lang": "en", "model": "m"},
     }
     out = rr._html_hate(snap, None, 1)
-    assert "Machine translation (→ English)" in out
+    assert "Machine translation (→\u00a0English)" in out
 
 
 def test_language_endonym_known_and_unknown_codes() -> None:

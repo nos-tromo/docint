@@ -2,6 +2,7 @@
 
 import base64
 import csv
+import hashlib
 import html
 import io
 import itertools
@@ -10,6 +11,7 @@ import re
 import time
 import zipfile
 from collections.abc import Sequence
+from pathlib import Path
 from typing import Any, cast
 
 import pytest
@@ -29,8 +31,10 @@ from pdf_layout import (
 )
 from typing_extensions import override
 
+from docint import __version__
 from docint.agents.assessment.split import compose_labelled_answer
 from docint.core.state import report_render as R
+from docint.core.state import report_style
 from docint.utils.ui_strings import ui_string
 
 
@@ -450,9 +454,9 @@ def test_case_file_only_in_running_header(monkeypatch: pytest.MonkeyPatch) -> No
     """The case file rides the running header — not the subheader — and the date is date-only."""
     monkeypatch.setenv("RESPONSE_LANGUAGE", "en")
     htm = R.render_html(_report())
-    meta = re.search(r'<div class="report-meta">(.*?)</div>', htm, re.S)
-    assert meta is not None
-    subheader = meta.group(1)
+    facts = re.search(r'<table class="facts">(.*?)</table>', htm, re.S)
+    assert facts is not None
+    subheader = facts.group(1)
     assert "docs" in subheader  # collection
     assert "Jane Doe" in subheader  # operator
     assert "2026-06-20" in subheader  # creation date …
@@ -473,7 +477,7 @@ def test_running_header_case_file_is_labeled_per_locale(monkeypatch: pytest.Monk
     """The case-file header carries a discreet, localized abbreviation label.
 
     A bare number in the page corner reads like an artifact; a short prefix
-    (``File:`` / ``Az.:``) makes it legible as a case reference. The label is a
+    (``File ref.:`` / ``Az.:``) makes it legible as a case reference. The label is a
     per-language string, so it differs between locales by design.
     """
     monkeypatch.setenv("RESPONSE_LANGUAGE", locale)
@@ -1281,7 +1285,7 @@ def test_image_finding_translation_sits_under_the_printed_words(monkeypatch: pyt
 
     htm = R.render_html(report)
     translated = (
-        '<td class="f-key">Machine translation (→ English)</td><td class="f-val f-prose">TRANSLATED SLOGAN</td>'
+        '<td class="f-key">Machine translation (→\u00a0English)</td><td class="f-val f-prose">TRANSLATED SLOGAN</td>'
     )
     assert htm.index("Text in the image") < htm.index(translated) < htm.index("Image description")
     assert htm.count("TRANSLATED SLOGAN") == 1
@@ -1304,7 +1308,7 @@ def test_image_finding_without_printed_words_keeps_its_translation(monkeypatch: 
     htm = R.render_html(report)
     assert "Text in the image" not in htm
     assert "Tags</td>" not in htm
-    assert htm.index("Image description") < htm.index("Machine translation (→ English)")
+    assert htm.index("Image description") < htm.index("Machine translation (→\u00a0English)")
 
     md = R.render_markdown(report)
     assert md.index("| Image description |") < md.index("| Machine translation (→ English) | TRANSLATED |")
@@ -1693,7 +1697,7 @@ def test_creation_date_reads_in_the_report_s_locale(monkeypatch: pytest.MonkeyPa
     """The subheader's date follows the response language, like every other label."""
     monkeypatch.setenv("RESPONSE_LANGUAGE", "de")
     report = _single_item_report("summary", {"collection": "c", "text": "t"})
-    assert "Erstellt: 20.06.2026" in R.render_html(report)
+    assert "<th>Erstellt</th><td>20.06.2026</td>" in R.render_html(report)
     assert "Erstellt: 20.06.2026" in R.render_markdown(report)
 
 
@@ -2228,8 +2232,8 @@ def test_analyses_render_between_chat_and_entities_numbered(monkeypatch: pytest.
 
     htm = R.render_html(report)
     assert htm.index('id="sec-chat"') < htm.index('id="sec-analyses"') < htm.index('id="sec-entities"')
-    assert '<h2 class="section" id="sec-analyses">Analyses</h2>' in htm
-    assert 'href="#sec-analyses">Analyses (1)</a>' in htm
+    assert re.search(r'<h2 class="section" id="sec-analyses"><span class="sec-num">\d</span>Analyses</h2>', htm)
+    assert 'href="#sec-analyses"><span class="sec-num">2</span>Analyses (1)</a>' in htm
     section = htm.split('id="sec-analyses"')[1].split('id="sec-entities"')[0]
     assert "#1 · Posts per author" in section
 
@@ -2879,3 +2883,75 @@ def test_pdf_lays_an_analysis_out_within_the_page(monkeypatch: pytest.MonkeyPatc
     assert {"Posts", "per", "author", "column0", "column5"} <= drawn
     assert len(document.pages) > 1
     assert text_beyond_the_page(document) == []
+
+
+# --------------------------------------------------------------------------- #
+# The look shared with Nextext's report
+# --------------------------------------------------------------------------- #
+_ARABIC = "وصل وزير الخارجية"
+
+
+def test_the_shared_style_matches_nextext() -> None:
+    """The file is Nextext's ``nextext/api/report_style.py`` byte for byte: change both, then this hash."""
+    digest = hashlib.sha256(Path(report_style.__file__).read_bytes()).hexdigest()
+    assert digest == "971cd46be27a27d4ea08e8b7fc4cbfb3e038f33b1c4b74db7eaf497ed5163eef"
+
+
+def test_key_data_name_origin_state_and_software(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The table under the title says what the report is about, how recent it is and what made it."""
+    monkeypatch.setenv("RESPONSE_LANGUAGE", "en")
+    report = {**_report(), "updated_at": "2026-07-02T08:30:00"}
+    facts = re.findall(r"<tr><th>(.*?)</th><td>(.*?)</td></tr>", R.render_html(report))
+    assert facts == [
+        ("Collection", "docs"),
+        ("Generated", "2026-06-20"),
+        ("As of", "2026-07-02"),
+        ("Operator", "Jane Doe"),
+        ("Software", f"Document Intelligence {__version__}"),
+    ]
+
+
+def test_sections_carry_the_number_their_contents_entry_shows(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Findings are numbered per section, so ``#1`` is only unique beside its section's number."""
+    monkeypatch.setenv("RESPONSE_LANGUAGE", "en")
+    htm = R.render_html(_overview_report(items=_report()["items"], show_toc=True))
+    listed = re.findall(r'<li><a href="#([\w-]+)"><span class="sec-num">(\d+)</span>', htm)
+    printed = re.findall(r'<h2 class="section[^"]*" id="([\w-]+)"><span class="sec-num">(\d+)</span>', htm)
+    assert listed == printed
+    assert [number for _, number in printed] == [str(n) for n in range(1, len(printed) + 1)]
+    assert len(printed) == 4
+
+
+def test_hate_speech_findings_say_what_was_flagged(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The section explains itself, and only that section does."""
+    monkeypatch.setenv("RESPONSE_LANGUAGE", "en")
+    intro = ui_string("report_hate_speech_intro")
+    assert R.render_html(_report()).count(intro) == 1
+    assert intro not in R.render_html(_single_item_report("summary", {"collection": "c", "text": "t"}))
+
+
+def test_pdf_keeps_a_long_collection_name_inside_the_page() -> None:
+    """The key data wrap; the one-line subheader they replace ran off the paper."""
+    html_cls = weasyprint_html()
+    report = {**_report(), "collection_name": "Beispielsammlung " * 8, "operator": "Mustermann-Beispiel " * 4}
+    assert text_beyond_the_page(html_cls(string=R.render_html(report)).render()) == []
+
+
+def test_pdf_sets_right_to_left_evidence_from_the_right() -> None:
+    """An Arabic quote and its details start at the right edge, a German one in the same report at the left."""
+    html_cls = weasyprint_html()
+    evidence = f"{_ARABIC} " * 20
+    report = _long_finding(evidence, translation={"text": "Der Minister kam an.", "target_lang": "de", "model": "m"})
+    document = html_cls(string=R.render_html(report)).render()
+    (lines,) = line_right_gaps(document, "f-text")
+    assert len(lines) > 2
+    assert max(lines) < 0.5
+    assert min(gap for block in line_right_gaps(document, "f-val") for gap in block) > 100
+
+
+def test_right_to_left_answers_and_picture_texts_carry_their_direction() -> None:
+    """Every text a report quotes or a model wrote is set in its own direction."""
+    answer = _single_item_report("chat_answer", {"user_text": "q", "model_response": _ARABIC, "sources": []})
+    assert '<div class="prose" dir="rtl">' in R.render_html(answer)
+    pictured = R.render_html(_image_finding("hate_speech_finding", ocr_text=_ARABIC))
+    assert f'<td class="f-text" dir="rtl">{_ARABIC}</td>' in pictured

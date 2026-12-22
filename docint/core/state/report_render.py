@@ -29,7 +29,9 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+from docint import __version__
 from docint.core.state.pdf_progress import ProgressCallback, progress_scope
+from docint.core.state.report_style import direction_attribute, report_style
 from docint.utils.env_cfg import language_endonym
 from docint.utils.ui_strings import ui_string
 
@@ -1231,119 +1233,13 @@ def render_markdown(report: dict[str, Any]) -> str:
 # --------------------------------------------------------------------------- #
 # HTML (also the PDF source)
 # --------------------------------------------------------------------------- #
+#: What only docint's report prints, after the stylesheet it shares with Nextext (:mod:`report_style`).
 _HTML_STYLE = """
-@page {
-  size: A4;
-  margin: 2.4cm 1.8cm 2cm;
-  @top-right { content: element(refnum); }
-  @bottom-left { content: element(disclaimer); }
-  @bottom-right {
-    content: "__PAGE_LABEL__ " counter(page) " / " counter(pages);
-    font-family: 'Noto Sans', 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif;
-    font-size: 8pt; color: #888;
-  }
-}
-* { box-sizing: border-box; }
-/* Emoji are left to fontconfig's fallback (the image installs Noto Color
-   Emoji). Naming the emoji font here would make Pango draw digits, `#` and `*`
-   from it too — they carry the Unicode emoji property — printing every number
-   as spaced-out keycap glyphs. */
-body {
-  font-family: 'Noto Sans', 'Noto Sans CJK SC', 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif;
-  font-size: 10.5pt; line-height: 1.45; color: #1a1a1a; margin: 0;
-}
-h1.report-title { font-size: 20pt; font-weight: 600; margin: 0 0 4pt; }
-.report-meta { color: #666; font-size: 9pt; margin-bottom: 14pt; white-space: nowrap; }
-/* Case file (top-right) + AI disclaimer (bottom-left) are lifted into the page
-   margins by WeasyPrint, so they repeat on every page. Placed near the top of
-   the body so the running element is current from page 1. On screen (no paged
-   media) `position: running()` is ignored and they fall back to inline notes. */
-.running-refnum, .running-disclaimer {
-  font-family: 'Noto Sans', 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif;
-  font-size: 8pt; color: #888;
-}
-.running-refnum { position: running(refnum); }
-.running-disclaimer { position: running(disclaimer); font-style: italic; }
-h2.section {
-  font-size: 13pt; font-weight: 600; border-bottom: 1px solid #333; padding-bottom: 3pt;
-  margin: 22pt 0 8pt; break-after: avoid;
-}
-/* A forced break keeps the margin after it, so the chapter would start lower than a page's content. */
-h2.section.page-start { break-before: page; margin-top: 0; }
-/* Contents (Inhaltsverzeichnis). Page numbers are emitted only in paged media
-   (WeasyPrint renders @media print) via target-counter; on screen the entries are
-   plain in-document anchors. */
-.toc { margin: 12pt 0 18pt; break-after: avoid; }
-.toc-head { font-weight: 600; font-size: 12pt; margin: 0 0 5pt; }
-.toc ul { list-style: none; margin: 0; padding: 0; }
-.toc li { margin: 1.5pt 0; }
-/* Floated, not flex: WeasyPrint never fills a target-counter inside a flex item (it prints 0). */
-.toc a { display: block; text-decoration: none; color: #1a1a1a; }
-@media print {
-  .toc a::after { content: target-counter(attr(href), page); float: right; color: #666; padding-left: 10pt; }
-}
-/* Every item flows across page breaks — findings included. A finding table
-   (full chunk text + entity badges) is routinely taller than a page, and a
-   `break-inside: avoid` on the whole item makes WeasyPrint push it onto a fresh
-   page: the section heading strands alone on an almost-empty page and a
-   page-sized gap opens before the content. Rows decide instead (see below). */
-.item { margin: 0; padding: 0; }
-/* Findings are boxed tables and need only space between them; prose items
-   (chat answers, summaries) are separated by a hairline rule. A rule above a
-   boxed finding printed alone at the top of a page whenever a break fell
-   between two findings. */
-.item + .item { margin-top: 12pt; }
+/* Prose items (chat answers, summaries) are separated by a hairline rule. Boxed
+   findings need only space: a rule above one printed alone at the top of a page
+   whenever a break fell between two findings. */
 .item-prose + .item-prose { border-top: 1px solid #e6e6e6; padding-top: 12pt; }
 .item-title { font-weight: 600; font-size: 11pt; margin: 0 0 2pt; }
-/* One table per finding, ordered top-to-bottom: a full-width shaded header
-   band carries the number and tags (the finding's title bar), the evidence
-   follows at full width (fewer wrapped lines than a squeezed column), and
-   every remaining field is a muted label/value row with a slim label column.
-   Verbatim evidence text keeps its line breaks — never reflowed: `pre-wrap`
-   on screen, `pre-line` in the PDF so it can be justified (see the end). */
-/* Fixed layout: auto layout sizes columns by measuring every cell, and text
-   that breaks `anywhere` is measured per character (quadratic per cell). */
-table.finding { width: 100%; border-collapse: collapse; margin: 4pt 0; table-layout: fixed; }
-table.finding col.f-key { width: 16%; }
-table.finding td { border: 1px solid #e6e6e6; padding: 3pt 6pt; vertical-align: top; }
-/* The band is the table's <thead>: WeasyPrint never leaves it at the foot of a
-   page without a row under it, and repeats it over the rest of a finding that
-   continues overleaf, so every page says which finding it is showing. */
-table.finding tr.f-head td { background: #f7f7f7; font-weight: 600; font-size: 9.5pt; }
-.f-num { color: #777; margin-right: 6pt; }
-/* Short rows move whole: a label never ends a page while its value starts the
-   next. "Short" is estimated per row (`_KEEP_MAX_PT`); evidence text, the entity
-   badges and any long value carry no class and split like ordinary text — an
-   unbreakable row that tall would jump to the next page and leave the previous
-   one half empty. */
-table.finding tr.f-keep, table.finding tr.f-media { break-inside: avoid; }
-table.finding td.f-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 9.5pt; color: #222; }
-/* Only a word too long for the slim label column (`Bildbeschreibung`) may hyphenate. */
-table.finding td.f-key { font-weight: 600; color: #555; font-size: 8pt; hyphens: auto; hyphenate-limit-chars: 13 4 4; }
-table.finding td.f-val { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 8pt; color: #444; }
-/* A finding judged from a picture leads with it: the figure on the left, its
-   printed words, description and tags in a column beside it. A nested
-   fixed-layout table, not a float: WeasyPrint sets a float's neighbouring block
-   below it, not beside it. The text breaks `break-word`, not `anywhere`, so
-   nothing here is measured per character. */
-table.finding table.media-grid { width: 100%; border-collapse: collapse; table-layout: fixed; margin: 0; }
-table.finding table.media-grid td { border: 0; padding: 0; vertical-align: top; }
-table.finding table.media-grid col.m-fig { width: 66mm; }
-table.finding table.media-grid td.m-fig { padding-right: 4mm; }
-.m-label { font-weight: 600; color: #555; font-size: 8pt; margin: 5pt 0 1pt; }
-.m-label:first-child { margin-top: 0; }
-.m-text, .m-val { white-space: pre-wrap; overflow-wrap: break-word; }
-.m-text { font-size: 9.5pt; color: #222; }
-.m-val { font-size: 8pt; color: #444; }
-/* Rendered Markdown prose (summaries, chat answers). */
-.prose { margin: 2pt 0 4pt; }
-.prose > :first-child { margin-top: 0; }
-.prose > :last-child { margin-bottom: 0; }
-.prose p { margin: 0 0 5pt; }
-.prose ul, .prose ol { margin: 3pt 0 5pt; padding-left: 16pt; }
-.prose li { margin: 1pt 0; }
-.prose strong { font-weight: 600; }
-.prose h1, .prose h2, .prose h3, .prose h4 { font-size: 11pt; font-weight: 600; margin: 7pt 0 3pt; }
 /* Fixed layout: an auto-layout table sizes every column from every cell's text. */
 .prose table { width: 100%; border-collapse: collapse; table-layout: fixed; margin: 3pt 0 6pt; font-size: 9pt; }
 .prose th, .prose td {
@@ -1355,34 +1251,13 @@ table.finding table.media-grid td.m-fig { padding-right: 4mm; }
    (`_render_thead_open`) prints once instead, as rows that may split. */
 .prose thead.tall { display: table-row-group; }
 .prose thead.tall tr { break-inside: auto; }
-.note { font-style: italic; color: #444; margin-top: 5pt; }
 .label { font-weight: 600; color: #333; }
-.badge {
-  display: inline-block; padding: 1pt 5pt; border-radius: 3px;
-  background: #f0f0f0; font-size: 8.5pt; margin: 0 3pt 2pt 0;
-}
-.badge.conf-high { background: #f6dede; color: #7a1717; }
-.badge.conf-low { color: #666; }
-.badge .etype { color: #999; font-size: 7.5pt; }
+.badge .etype { color: #666; font-size: 7.5pt; }
 ul.sources { margin: 4pt 0 0; padding-left: 16pt; font-size: 9pt; }
 /* Evidence figures. Inline-block, not flex: WeasyPrint's flex support is
    partial, and a strip of figures on a shared baseline is exactly what
    inline-block already does. Fixed width so several captions align. */
 .evidence-strip { margin: 4pt 0 0; }
-figure.evidence { display: inline-block; vertical-align: top; width: 55mm; margin: 0 6pt 4pt 0; }
-figure.evidence img { display: block; max-width: 55mm; max-height: 70mm; border: 1px solid #ddd; }
-figure.evidence figcaption {
-  font-size: 7.5pt; color: #555; margin-top: 1.5pt; line-height: 1.25;
-  /* break-word, not anywhere: a filename longer than the figure is wide has to
-     break mid-word or it would overflow into its neighbour. */
-  overflow-wrap: break-word;
-}
-table.finding figure.evidence { margin: 0; }
-/* A finding's own picture, read at up to 62 by 90 mm: a portrait story or a
-   screenshot stays legible, and a landscape frame keeps the full column. */
-figure.evidence.lead { display: block; width: auto; }
-figure.evidence.lead img { max-width: 62mm; max-height: 90mm; }
-.empty { color: #888; font-style: italic; }
 /* Topics: a caption, then one block per topic — title, a muted line with its
    counts and keywords, and its summary. The title and that line move with the
    summary's first lines rather than ending a page on their own. */
@@ -1423,34 +1298,19 @@ table.manifest th { font-weight: 600; color: #444; border-bottom: 1px solid #ccc
 table.manifest td.num, table.manifest th.num { text-align: right; }
 table.manifest td.hash { font-family: 'DejaVu Sans Mono', 'Liberation Mono', monospace; color: #666; }
 table.manifest tr { break-inside: avoid; }
-/* The PDF sets running text justified: summaries, chat answers, topic
-   summaries, notes, and a finding's evidence, translation, posting text and
-   details. Headings, labels, captions, source lists and the document overview
-   stay ragged — justified, they would only stretch short lines and narrow
-   columns. WeasyPrint justifies only text whose spaces collapse, so the finding
-   cells trade `pre-wrap` for `pre-line` here: every line break stays, a line
-   ending at one is never stretched, and a run of spaces prints as one. The
-   HTML export keeps both as they are on screen.
-   Machine-written text and notes hyphenate in the report's language, which
-   narrows the gaps justification opens. Evidence never does: a hyphen added to
-   quoted text is one the source never had, and its words may not be in the
-   report's language. Neither do names, links or the posting's own text. */
 @media print {
-  .prose p, .prose li, .topic-summary, .item .note,
-  table.finding td.f-text, table.finding td.f-val, .m-text, .m-val { text-align: justify; }
-  table.finding td.f-text, table.finding td.f-val, .m-text, .m-val { white-space: pre-line; }
-  .prose p, .prose li, .topic-summary, .item .note, table.finding td.f-prose, .m-val { hyphens: auto; }
+  .topic-summary { text-align: justify; hyphens: auto; }
+  .topic-summary[dir="rtl"] { text-align: right; }
 }
 """
 
 
 def _html_style() -> str:
-    """Return the shared stylesheet with its page-number label in the report's language.
+    """Return the report's stylesheet with its page-number label in the report's language.
 
     Shared with the extract renderer, whose appendix prints the same footer.
     """
-    label = ui_string("report_label_page").replace("\\", "\\\\").replace('"', '\\"')
-    return _HTML_STYLE.replace("__PAGE_LABEL__", label)
+    return report_style(ui_string("report_label_page")) + _HTML_STYLE
 
 
 def _esc(value: Any) -> str:
@@ -1612,6 +1472,12 @@ def _render_markdown_html(text: str, budget: _TableBudget | None = None) -> str:
     return str(_MD_RENDERER.render(text, {_TABLE_BUDGET: _table_budget() if budget is None else budget}))
 
 
+def _html_prose(text: str | None, budget: _TableBudget) -> str:
+    """A block of rendered Markdown, set in the text's own direction."""
+    source = text or ""
+    return f'<div class="prose"{direction_attribute(source)}>{_render_markdown_html(source, budget)}</div>'
+
+
 def _html_note(note: str | None) -> str:
     if not note:
         return ""
@@ -1633,16 +1499,16 @@ def _text_height_pt(text: str, cells_per_line: int, line_pt: float) -> float:
     return line_pt * sum(max(1, -(-_display_width(line) // cells_per_line)) for line in lines)
 
 
-# A detail value (8pt) in the value column beside the slim label column, and the
+# A detail value (9pt) in the value column beside the slim label column, and the
 # tallest such row that still moves to the next page whole. A kept row that does
 # not fit the rest of a page leaves that much blank space behind it, and one
 # taller than a page cannot be kept at all — WeasyPrint pushes it to a fresh page
 # and splits it there anyway, printing that page without the finding's band.
-_VALUE_LINE = (72, 12.0)
+_VALUE_LINE = (63, 13.5)
 _KEEP_MAX_PT = 150.0
 
 
-def _html_finding_row(label: str, value_html: str, *, keep: bool, prose: bool = False) -> str:
+def _html_finding_row(label: str, value_html: str, *, keep: bool, prose: bool = False, direction: str = "") -> str:
     """One label/value row of a finding table (value passed as ready HTML).
 
     Args:
@@ -1652,13 +1518,16 @@ def _html_finding_row(label: str, value_html: str, *, keep: bool, prose: bool = 
             splitting.
         prose (bool): Whether the value is machine-written text or a note, which
             the PDF may hyphenate — never quoted source text, a name or a link.
+        direction (str): The value's ``dir`` attribute (:func:`direction_attribute`).
 
     Returns:
         str: The row markup.
     """
     row_class = ' class="f-keep"' if keep else ""
     value_class = "f-val f-prose" if prose else "f-val"
-    return f'<tr{row_class}><td class="f-key">{_esc(label)}</td><td class="{value_class}">{value_html}</td></tr>'
+    value = f'<td class="{value_class}"{direction}>{value_html}</td>'
+    unbroken = label.replace("→ ", "→\u00a0")  # the slim column would part the arrow from its language
+    return f'<tr{row_class}><td class="f-key">{_esc(unbroken)}</td>{value}</tr>'
 
 
 def _html_text_row(label: str, text: str, *, prose: bool = False) -> str:
@@ -1669,12 +1538,18 @@ def _html_text_row(label: str, text: str, *, prose: bool = False) -> str:
     leaving a page half blank. ``prose`` is :func:`_html_finding_row`'s.
     """
     keep = _text_height_pt(text, *_VALUE_LINE) <= _KEEP_MAX_PT
-    return _html_finding_row(label, _esc(text), keep=keep, prose=prose)
+    return _html_finding_row(label, _esc(text), keep=keep, prose=prose, direction=direction_attribute(text))
+
+
+def _html_evidence_cell(text: str, *, full_width: bool = False) -> str:
+    """A cell of verbatim evidence text, set in the text's own direction."""
+    span = ' colspan="2"' if full_width else ""
+    return f'<td{span} class="f-text"{direction_attribute(text)}>{_esc(text)}</td>'
 
 
 def _html_evidence_row(label: str, text: str) -> str:
     """One labelled row of verbatim evidence text, set like the chunk text (and split like it)."""
-    return f'<tr><td class="f-key">{_esc(label)}</td><td class="f-text">{_esc(text)}</td></tr>'
+    return f'<tr><td class="f-key">{_esc(label)}</td>{_html_evidence_cell(text)}</tr>'
 
 
 def _html_evidence_figure(data_uri: str, label: str, caption: str = "", *, lead: bool = False) -> str:
@@ -1763,10 +1638,10 @@ def _media_parts(snap: dict[str, Any]) -> list[tuple[str, str, bool]]:
 
 
 # How much text fits beside a lead figure, estimated pessimistically: narrow
-# character cells per line and line height for evidence (9.5pt) and detail (8pt)
+# character cells per line and line height for evidence (9.5pt) and detail (9pt)
 # text in the ~100mm column beside a 62mm figure, plus a line per part's label.
 _BESIDE_EVIDENCE_LINE = (46, 14.0)
-_BESIDE_DETAIL_LINE = (56, 12.0)
+_BESIDE_DETAIL_LINE = (49, 13.5)
 _BESIDE_LABEL_PT = 17.0
 # The media row is kept whole, and a kept row taller than a page cannot be: it
 # is pushed to a fresh page and split there anyway, which prints the finding's
@@ -1808,7 +1683,7 @@ def _html_media_rows(snap: dict[str, Any], view: tuple[str, str]) -> list[str]:
     if _beside_height_pt(parts) <= _BESIDE_MAX_PT:
         beside = "".join(
             (f'<div class="m-label">{_esc(part_label)}</div>' if part_label else "")
-            + f'<div class="{"m-text" if evidence else "m-val"}">{_esc(text)}</div>'
+            + f'<div class="{"m-text" if evidence else "m-val"}"{direction_attribute(text)}>{_esc(text)}</div>'
             for part_label, text, evidence in parts
         )
         return [
@@ -1823,7 +1698,7 @@ def _html_media_rows(snap: dict[str, Any], view: tuple[str, str]) -> list[str]:
         elif part_label:
             rows.append(_html_evidence_row(part_label, text))
         else:
-            rows.append(f'<tr><td colspan="2" class="f-text">{_esc(text)}</td></tr>')
+            rows.append(f"<tr>{_html_evidence_cell(text, full_width=True)}</tr>")
     return rows
 
 
@@ -1851,7 +1726,7 @@ def _html_finding_table(snap: dict[str, Any], note: str | None, *, band_html: st
         printed, description, tags = _image_parts(snap)
         chunk = "" if printed or description or tags else _truncate(snap.get("chunk_text") or "")
         if chunk:
-            rows.append(f'<tr><td colspan="2" class="f-text">{_esc(chunk)}</td></tr>')
+            rows.append(f"<tr>{_html_evidence_cell(chunk, full_width=True)}</tr>")
         rows.append(_html_image_rows(snap))
         if not printed:
             rows.append(_html_translation_row(snap))
@@ -1872,7 +1747,7 @@ def _html_chat(snap: dict[str, Any], note: str | None, table_budget: _TableBudge
     parts = [
         f'<div class="item-title">{ui_string("report_label_question")}: {_esc(snap.get("user_text"))}</div>',
         f'<div class="label">{ui_string("report_label_answer")}:</div>',
-        f'<div class="prose">{_render_markdown_html(snap.get("model_response") or "", table_budget)}</div>',
+        _html_prose(snap.get("model_response"), table_budget),
     ]
     sources = snap.get("sources") or []
     if sources:
@@ -1930,7 +1805,7 @@ def _html_summary(snap: dict[str, Any], note: str | None, collection: str, table
     title = _summary_title(snap, collection)
     parts = [
         f'<div class="item-title">{_esc(title)}</div>' if title else "",
-        f'<div class="prose">{_render_markdown_html(snap.get("text") or "", table_budget)}</div>',
+        _html_prose(snap.get("text"), table_budget),
         _html_note(note),
     ]
     return "".join(parts)
@@ -1950,7 +1825,7 @@ def _html_topics(snap: dict[str, Any], note: str | None) -> str:
             block.append(f'<div class="topic-meta">{_esc(meta)}</div>')
         summary = _topic_summary(topic)
         if summary:
-            block.append(f'<p class="topic-summary">{_esc(summary)}</p>')
+            block.append(f'<p class="topic-summary"{direction_attribute(summary)}>{_esc(summary)}</p>')
         parts.append(f'<div class="topic">{"".join(block)}</div>')
     parts.append(_html_note(note))
     return "".join(parts)
@@ -2080,21 +1955,39 @@ def _html_item(
     return _html_summary(snap, note, collection, table_budget)
 
 
+def _html_numbered(number: int, heading: str) -> str:
+    """A section heading behind its number, as the contents and the section itself print it."""
+    return f'<span class="sec-num">{number}</span>{_esc(heading)}'
+
+
+def _html_facts(rows: Sequence[tuple[str, str]]) -> str:
+    """The key-data table under the title; rows without a value are left out."""
+    body = "".join(f"<tr><th>{_esc(label)}</th><td>{_esc(value)}</td></tr>" for label, value in rows if value)
+    return f'<table class="facts">{body}</table>'
+
+
+def _software() -> str:
+    """The program and version a document was made with."""
+    return f"Document Intelligence {__version__}"
+
+
 def _html_toc(sections: list[Section], overview_present: bool) -> str:
     """Render the contents block (Inhaltsverzeichnis) linking each present section.
 
-    Lists only sections that have content, section-level only, numbered
-    sections with their finding count. Page numbers come from WeasyPrint's
+    Lists only sections that have content, section-level only, each with its
+    number and, where its items are numbered, their count. Page numbers come from WeasyPrint's
     ``target-counter`` in paged media (see the ``@media print`` stylesheet
     rule); on screen the entries are plain in-document anchors.
     """
     entries = [
-        f'<li><a href="#{SECTION_ANCHOR[artifact_type]}">{_esc(_toc_label(artifact_type, key, len(items)))}</a></li>'
-        for artifact_type, key, items in sections
+        f'<li><a href="#{SECTION_ANCHOR[artifact_type]}">'
+        f"{_html_numbered(number, _toc_label(artifact_type, key, len(items)))}</a></li>"
+        for number, (artifact_type, key, items) in enumerate(sections, start=1)
     ]
     if overview_present:
         entries.append(
-            f'<li><a href="#{COLLECTION_OVERVIEW_ANCHOR}">{_esc(ui_string(COLLECTION_OVERVIEW_HEADING))}</a></li>'
+            f'<li><a href="#{COLLECTION_OVERVIEW_ANCHOR}">'
+            f"{_html_numbered(len(sections) + 1, ui_string(COLLECTION_OVERVIEW_HEADING))}</a></li>"
         )
     if not entries:
         return ""
@@ -2120,20 +2013,19 @@ def render_html(report: dict[str, Any]) -> str:
     except Exception:
         pass
 
-    # Subheader: collection · creation date · operator (kept to one line via CSS).
-    meta_bits = []
-    if report.get("collection_name"):
-        meta_bits.append(f"{ui_string('report_label_collection')}: {_esc(report['collection_name'])}")
-    if report.get("created_at"):
-        meta_bits.append(f"{ui_string('report_label_generated')}: {_esc(_format_date(report['created_at']))}")
-    if report.get("operator"):
-        meta_bits.append(f"{ui_string('report_label_operator')}: {_esc(report['operator'])}")
-    meta_html = f'<div class="report-meta">{"  ·  ".join(meta_bits)}</div>' if meta_bits else ""
-
-    body_parts = [f'<h1 class="report-title">{_esc(title)}</h1>', meta_html]
+    facts = _html_facts(
+        [
+            (ui_string("report_label_collection"), str(report.get("collection_name") or "")),
+            (ui_string("report_label_generated"), _format_date(report.get("created_at"))),
+            (ui_string("report_label_as_of"), _format_date(report.get("updated_at"))),
+            (ui_string("report_label_operator"), str(report.get("operator") or "")),
+            (ui_string("report_label_software"), _software()),
+        ]
+    )
+    body_parts = [f'<h1 class="report-title">{_esc(title)}</h1>', facts]
 
     # Case file → running top-right header (its only appearance), prefixed with a
-    # short localized label ("File:" / "Az.:") so a bare number does not read as a
+    # short localized label ("File ref.:" / "Az.:") so a bare number does not read as a
     # page artifact; AI disclaimer → running bottom-left footer. Both markers sit
     # near the top so the running element is current from the first page onward (a
     # marker placed last would only surface on the final page). With no case file
@@ -2154,9 +2046,12 @@ def render_html(report: dict[str, Any]) -> str:
             body_parts.append(_html_toc(sections, overview is not None))
         collection = str(report.get("collection_name") or "").strip()
         table_budget = _table_budget()
-        for artifact_type, heading_key, items in sections:
+        for section_number, (artifact_type, heading_key, items) in enumerate(sections, start=1):
             anchor = SECTION_ANCHOR.get(artifact_type, "")
-            body_parts.append(f'<h2 class="section" id="{anchor}">{_esc(ui_string(heading_key))}</h2>')
+            heading = _html_numbered(section_number, ui_string(heading_key))
+            body_parts.append(f'<h2 class="section" id="{anchor}">{heading}</h2>')
+            if artifact_type == ARTIFACT_HATE:
+                body_parts.append(f'<p class="lead-in">{_esc(ui_string("report_hate_speech_intro"))}</p>')
             item_class = "item" if artifact_type in _FINDING_SECTIONS else "item item-prose"
             for number, item in enumerate(items, start=1):
                 rendered = _html_item(
@@ -2168,7 +2063,7 @@ def render_html(report: dict[str, Any]) -> str:
             heading_class = "section page-start" if sections else "section"
             body_parts.append(
                 f'<h2 class="{heading_class}" id="{COLLECTION_OVERVIEW_ANCHOR}">'
-                f"{_esc(ui_string(COLLECTION_OVERVIEW_HEADING))}</h2>"
+                f"{_html_numbered(len(sections) + 1, ui_string(COLLECTION_OVERVIEW_HEADING))}</h2>"
             )
             body_parts.append(f'<div class="item">{_html_collection_overview(overview)}</div>')
 
