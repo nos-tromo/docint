@@ -296,7 +296,7 @@ def test_html_names_the_collection_and_date() -> None:
 def test_html_carries_the_reports_own_footer_disclaimer() -> None:
     """The appendix and the report it belongs to caveat themselves alike."""
     document = extract_html([], collection="c", created_at="2026-01-02T03:04:05+00:00")
-    assert "AI-generated report" in document
+    assert "AI-generated content" in document
     assert "machine-generated" not in document
 
 
@@ -540,7 +540,8 @@ def test_the_appendix_prints_the_report_s_footer_and_date_in_its_language(monkey
     document = extract_html([unit], collection="c", created_at="2026-01-02T03:04:05+00:00")
 
     assert 'content: "Seite " counter(page) " / " counter(pages);' in document
-    assert "Erstellt: 02.01.2026" in _body(document)
+    assert "<th>Erstellt</th><td>02.01.2026</td>" in _body(document)
+    assert document.startswith('<!DOCTYPE html>\n<html lang="de">')
 
 
 def test_a_posting_heading_reads_its_time_as_the_posting_row_does(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -21,11 +21,20 @@ nothing outside itself.
 
 from __future__ import annotations
 
-import unicodedata
 from collections.abc import Mapping, Sequence
 
 from docint.core.extract.units import DocumentUnit, Figure, ImageUnit, MediaUnit, PostingUnit, Segment, Unit
-from docint.core.state.report_render import _esc, _format_date, _format_timestamp, _html_style, _provenance_rows
+from docint.core.state.report_render import (
+    _esc,
+    _format_date,
+    _format_timestamp,
+    _html_facts,
+    _html_style,
+    _provenance_rows,
+    _software,
+)
+from docint.core.state.report_style import text_direction
+from docint.utils.env_cfg import load_language_env
 from docint.utils.timefmt import format_short
 from docint.utils.ui_strings import ui_string
 
@@ -69,14 +78,13 @@ _EXTRA_STYLE = """
 pre.evidence { white-space: pre-wrap; font-family: inherit; font-size: 10pt; margin: 0 0 8pt; }
 h2.unit { font-size: 13pt; font-weight: 600; border-bottom: 1px solid #333; padding-bottom: 3pt;
           margin: 20pt 0 6pt; break-after: avoid; }
-h3.part { font-size: 11pt; font-weight: 600; margin: 12pt 0 4pt; break-after: avoid; }
 /* Provenance key/value, sized like the report's finding table so the appendix
    and the report it belongs to print the same block. Every table here is
    fixed-layout: auto layout measures each cell, per character where text
    breaks `anywhere` (quadratic in the text). */
 table.meta { width: 100%; border-collapse: collapse; margin: 0 0 8pt; font-size: 9.5pt; table-layout: fixed; }
 table.meta td { border: 1px solid #e6e6e6; padding: 2pt 6pt; vertical-align: top; overflow-wrap: anywhere; }
-table.meta td.k { width: 16%; font-weight: 600; color: #555; font-size: 8pt; }
+table.meta td.k { width: 30mm; font-weight: 600; color: #555; font-size: 8pt; }
 /* Figures: one row per figure, the picture beside the words that describe it —
    stacked, the text left the page's right half empty for every figure. Row-level
    `break-inside: avoid` is right here, as on the report's picture rows: an <img>
@@ -89,44 +97,13 @@ table.figures td.fig { width: 64mm; }
 table.figures figure.evidence { display: block; width: auto; margin: 0; }
 table.figures figure.evidence img { max-width: 60mm; max-height: 70mm; }
 table.figures p.fig-label { font-weight: 600; font-size: 9.5pt; margin: 0 0 3pt; }
-/* Transcript: a table, so the stamp cannot be reordered into the words by bidi
-   and a reader can scan down one speaker. <thead> repeats on every page. */
-table.transcript { width: 100%; border-collapse: collapse; margin: 0 0 8pt; font-size: 9.5pt; table-layout: fixed; }
-table.transcript th, table.transcript td {
-  border: 1px solid #e6e6e6; padding: 2pt 6pt; vertical-align: top; text-align: left;
-}
-table.transcript th { background: #f7f7f7; font-weight: 600; font-size: 8.5pt; color: #444; white-space: nowrap; }
+table.transcript th { white-space: nowrap; }
 table.transcript th.t-time { width: 19ch; }
 table.transcript th.t-speaker { width: 30mm; }
-table.transcript td.t-time { white-space: nowrap; font-size: 8.5pt; color: #555; }
-table.transcript td.t-speaker { color: #555; overflow-wrap: anywhere; }
-table.transcript td.t-text { white-space: pre-wrap; overflow-wrap: anywhere; }
-[dir="rtl"] { text-align: right; }
+table.transcript td.t-time { white-space: nowrap; }
 .figure-meta { font-size: 9pt; color: #444; margin: 0 0 6pt; overflow-wrap: anywhere; }
-.note { font-size: 9pt; color: #8a6d00; margin: 0 0 8pt; }
+.note { font-size: 9pt; margin: 0 0 8pt; }
 """
-
-
-def text_direction(text: str) -> str:
-    """Return ``"rtl"`` when ``text`` reads right-to-left, else ``"ltr"``.
-
-    Decided here rather than in CSS because WeasyPrint ignores ``dir="auto"``
-    and ``unicode-bidi`` — only an explicit ``dir="ltr"``/``dir="rtl"`` reaches
-    its line breaker. The rule is the first *strong* character's bidi class,
-    which is what the Unicode algorithm itself uses for a paragraph.
-
-    Args:
-        text (str): The text about to be rendered.
-
-    Returns:
-        str: ``"rtl"`` or ``"ltr"``.
-    """
-    for char in text:
-        if unicodedata.bidirectional(char) in {"R", "AL"}:
-            return "rtl"
-        if unicodedata.bidirectional(char) == "L":
-            return "ltr"
-    return "ltr"
 
 
 def appendix_numbers(units: Sequence[Unit]) -> dict[str, str]:
@@ -611,23 +588,22 @@ def extract_html(
         created_at (str): ISO timestamp of the build.
         title (str | None): Document title; defaults to the localized one.
         reference_number (str | None): Case file, shown top-right on every page.
-        operator (str | None): Who built it, shown in the meta line.
+        operator (str | None): Who built it, shown in the key data.
         numbers (Mapping[str, str] | None): Unit key to appendix number.
 
     Returns:
         str: A complete HTML document.
     """
     heading = title or f"{ui_string('extract_title')}: {collection}"
-    meta_bits = [
-        f"{ui_string('report_label_collection')}: {collection}",
-        f"{ui_string('report_label_generated')}: {_format_date(created_at)}",
-    ]
-    if operator:
-        meta_bits.append(f"{ui_string('report_label_operator')}: {operator}")
-    body: list[str] = [
-        f'<h1 class="report-title">{_esc(heading)}</h1>',
-        f'<div class="report-meta">{_esc("  ·  ".join(meta_bits))}</div>',
-    ]
+    facts = _html_facts(
+        [
+            (ui_string("report_label_collection"), collection),
+            (ui_string("report_label_generated"), _format_date(created_at)),
+            (ui_string("report_label_operator"), operator or ""),
+            (ui_string("report_label_software"), _software()),
+        ]
+    )
+    body: list[str] = [f'<h1 class="report-title">{_esc(heading)}</h1>', facts]
     # Both markers sit near the top so the running element is current from the
     # first page onward — one placed last would only surface on the final page.
     if reference_number:
@@ -649,7 +625,7 @@ def extract_html(
         body.append(f'<p class="empty">{_esc(ui_string("extract_empty"))}</p>')
     return (
         "<!DOCTYPE html>\n"
-        f'<html><head><meta charset="utf-8"><title>{_esc(heading)}</title>'
+        f'<html lang="{load_language_env().code}"><head><meta charset="utf-8"><title>{_esc(heading)}</title>'
         f"<style>{_html_style()}{_EXTRA_STYLE}</style></head><body>"
         f"{''.join(body)}</body></html>"
     )
